@@ -14,7 +14,7 @@ namespace AutoFlight{
 			// free map callback: clear the map around the fake detector's or the flow obstacles
 			this->freeMapTimer_ = this->nh_.createTimer(ros::Duration(0.01), &dynamicNavigation::freeMapCB, this);
 		}
-		if (this->obstacleSource_ == "flow"){
+		if (this->obstacleSource_ == "flow" or this->obstacleSource_ == "both"){
 			this->flowObstacleSub_ = this->nh_.subscribe("/opti360/obstacles", 5, &dynamicNavigation::flowObstacleCB, this);
 		}
 		
@@ -32,10 +32,11 @@ namespace AutoFlight{
 		}
 
 		// dynamic obstacle source: detector (depth camera) | fake (ground truth) | flow (360 camera optical flow + lidar)
+		// | both (the depth detector, plus flow obstacles that no depth obstacle covers)
 		if (not this->nh_.getParam("autonomous_flight/dynamic_obstacle_source", this->obstacleSource_)){
 			this->obstacleSource_ = this->useFakeDetector_ ? "fake" : "detector";
 		}
-		if (this->obstacleSource_ != "detector" and this->obstacleSource_ != "fake" and this->obstacleSource_ != "flow"){
+		if (this->obstacleSource_ != "detector" and this->obstacleSource_ != "fake" and this->obstacleSource_ != "flow" and this->obstacleSource_ != "both"){
 			cout << "[AutoFlight]: Unknown dynamic obstacle source " << this->obstacleSource_ << ". Use: detector." << endl;
 			this->obstacleSource_ = "detector";
 		}
@@ -43,6 +44,20 @@ namespace AutoFlight{
 		cout << "[AutoFlight]: Dynamic obstacle source is set to: " << this->obstacleSource_ << "." << endl;
 		if (not this->nh_.getParam("autonomous_flight/flow_obstacle_timeout", this->flowObstacleTimeout_)){
 			this->flowObstacleTimeout_ = 0.3;
+		}
+		// hover guard (off by default: the stock planner stops for good when its optimizer fails on a colliding path, and
+		// a mover then walks into the hovering drone)
+		if (not this->nh_.getParam("autonomous_flight/hover_guard", this->hoverGuard_)) this->hoverGuard_ = false;
+		if (not this->nh_.getParam("autonomous_flight/hover_retry_time", this->hoverRetryTime_)) this->hoverRetryTime_ = 1.0;
+		if (not this->nh_.getParam("autonomous_flight/hover_guard_inflight", this->hoverGuardInflight_)) this->hoverGuardInflight_ = false;
+		if (not this->nh_.getParam("autonomous_flight/hover_guard_inflight_horizon", this->hoverGuardInflightHorizon_)) this->hoverGuardInflightHorizon_ = 1.0;
+		if (not this->nh_.getParam("autonomous_flight/hover_guard_horizon", this->hoverGuardHorizon_)) this->hoverGuardHorizon_ = 2.0;
+		if (not this->nh_.getParam("autonomous_flight/hover_guard_margin", this->hoverGuardMargin_)) this->hoverGuardMargin_ = 0.35;
+		if (not this->nh_.getParam("autonomous_flight/hover_guard_step", this->hoverGuardStep_)) this->hoverGuardStep_ = 1.0;
+		cout << "[AutoFlight]: Hover guard (stopped: sidestep + retry) is set to: " << this->hoverGuard_ << "." << endl;
+		cout << "[AutoFlight]: Hover guard in flight (stop on a predicted hit) is set to: " << this->hoverGuardInflight_ << "." << endl;
+		if (not this->nh_.getParam("autonomous_flight/flow_merge_distance", this->flowMergeDist_)){
+			this->flowMergeDist_ = 1.0; // m: with source both, a flow obstacle this close to a depth one is the same thing
 		}
 
 
@@ -159,6 +174,7 @@ namespace AutoFlight{
 		this->pwlTrajPub_ = this->nh_.advertise<nav_msgs::Path>("dynamicNavigation/pwl_trajectory", 10);
 		this->bsplineTrajPub_ = this->nh_.advertise<nav_msgs::Path>("dynamicNavigation/bspline_trajectory", 10);
 		this->inputTrajPub_ = this->nh_.advertise<nav_msgs::Path>("dynamicNavigation/input_trajectory", 10);
+		this->eventPub_ = this->nh_.advertise<std_msgs::String>("dynamicNavigation/event", 50); // planner stops and hover guard actions, for logs
 	}
 
 	void dynamicNavigation::registerCallback(){
@@ -173,6 +189,11 @@ namespace AutoFlight{
 
 		// visualization callback
 		this->visTimer_ = this->nh_.createTimer(ros::Duration(0.033), &dynamicNavigation::visCB, this);
+
+		// hover guard
+		if (this->hoverGuard_ or this->hoverGuardInflight_){ // the two parts are independent switches
+			this->hoverGuardTimer_ = this->nh_.createTimer(ros::Duration(0.05), &dynamicNavigation::hoverGuardCB, this);
+		}
 	}
 
 	void dynamicNavigation::plannerCB(const ros::TimerEvent&){
@@ -225,6 +246,13 @@ namespace AutoFlight{
 							dtTemp *= 0.8;
 						}
 
+						if (not satisfyDistanceCheck){ // no checked path (empty, finalTimeTemp unset): going on hung the node
+							this->trajectoryReady_ = false;
+							this->stop();
+							this->replan_ = false;
+							this->event("Stop!!! No input path passed the distance check.");
+							return;
+						}
 						inputTraj = adjustedInputPolyTraj;
 						finalTime = finalTimeTemp;
 						startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -232,7 +260,7 @@ namespace AutoFlight{
 
 					}
 					else{
-						cout << "[AutoFlight]: Global planner fails. Check goal and map." << endl;
+						this->event("Global planner fails. Check goal and map.");
 					}		
 				}				
 			}
@@ -266,6 +294,13 @@ namespace AutoFlight{
 							dtTemp *= 0.8;
 						}
 
+						if (not satisfyDistanceCheck){ // no checked path (empty, finalTimeTemp unset): going on hung the node
+							this->trajectoryReady_ = false;
+							this->stop();
+							this->replan_ = false;
+							this->event("Stop!!! No input path passed the distance check.");
+							return;
+						}
 						inputTraj = adjustedInputPolyTraj;
 						finalTime = finalTimeTemp;
 						startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -316,6 +351,13 @@ namespace AutoFlight{
 								
 								dtTemp *= 0.8; // magic number 0.8
 							}
+							if (not satisfyDistanceCheck){ // no checked path (empty, finalTimeTemp unset): going on hung the node
+								this->trajectoryReady_ = false;
+								this->stop();
+								this->replan_ = false;
+								this->event("Stop!!! No input path passed the distance check.");
+								return;
+							}
 							inputTraj = adjustedInputCombinedTraj;
 							finalTime = finalTimeTemp - this->trajectory_.getDuration(); // need to subtract prev time since it is combined trajectory
 							startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -339,6 +381,13 @@ namespace AutoFlight{
 								if (satisfyDistanceCheck) break;
 								
 								dtTemp *= 0.8;
+							}
+							if (not satisfyDistanceCheck){ // no checked path (empty, finalTimeTemp unset): going on hung the node
+								this->trajectoryReady_ = false;
+								this->stop();
+								this->replan_ = false;
+								this->event("Stop!!! No input path passed the distance check.");
+								return;
 							}
 							inputTraj = adjustedInputRestTraj;
 						}
@@ -380,6 +429,7 @@ namespace AutoFlight{
 					this->trajectoryReady_ = true;
 					this->replan_ = false;
 					cout << "\033[1;32m[AutoFlight]: Trajectory generated successfully.\033[0m " << endl;
+					this->event("Trajectory generated successfully.", false);
 				}
 				else{
 					// if the current trajectory is still valid, then just ignore this iteration
@@ -387,22 +437,22 @@ namespace AutoFlight{
 					if (this->hasCollision()){
 						this->trajectoryReady_ = false;
 						this->stop();
-						cout << "[AutoFlight]: Stop!!! Trajectory generation fails." << endl;
+						this->event("Stop!!! Trajectory generation fails.");
 						this->replan_ = false;
 					}
 					else if (this->hasDynamicCollision()){
 						this->trajectoryReady_ = false;
 						this->stop();
-						cout << "[AutoFlight]: Stop!!! Trajectory generation fails. Replan for dynamic obstacles." << endl;
+						this->event("Stop!!! Trajectory generation fails. Replan for dynamic obstacles.");
 						this->replan_ = true;
 					}
 					else{
 						if (this->trajectoryReady_){
-							cout << "[AutoFlight]: Trajectory fail. Use trajectory from previous iteration." << endl;
+							this->event("Trajectory fail. Use trajectory from previous iteration.");
 							this->replan_ = false;
 						}
 						else{
-							cout << "[AutoFlight]: Unable to generate a feasible trajectory. Please provide a new goal." << endl;
+							this->event("Unable to generate a feasible trajectory. Please provide a new goal.");
 							this->replan_ = false;
 						}
 					}
@@ -412,7 +462,7 @@ namespace AutoFlight{
 				this->trajectoryReady_ = false;
 				this->stop();
 				this->replan_ = false;
-				cout << "[AutoFlight]: Goal is not valid. Stop." << endl;
+				this->event("Goal is not valid. Stop.");
 			}
 		}
 	}
@@ -448,7 +498,7 @@ namespace AutoFlight{
 		if (this->trajectoryReady_){
 			if (this->hasCollision()){ // if trajectory not ready, do not replan
 				this->replan_ = true;
-				cout << "[AutoFlight]: Replan for collision." << endl;
+				this->event("Replan for collision.");
 				return;
 			}
 
@@ -542,10 +592,125 @@ namespace AutoFlight{
 		}
 	}
 
+	void dynamicNavigation::event(const std::string& s, bool print){
+		if (print) cout << "[AutoFlight]: " << s << endl;
+		std_msgs::String m; m.data = s; this->eventPub_.publish(m);
+	}
+
+	void dynamicNavigation::hoverGuardCB(const ros::TimerEvent&){
+		/*
+			While the planner is stopped mid-mission (no trajectory after a failure):
+			1. a moving obstacle predicted (constant velocity, hoverGuardHorizon_ s) to come within drone radius 0.3 m +
+			   its half size + hoverGuardMargin_: step hoverGuardStep_ m to the free spot (sideways to its motion or straight
+			   away) that keeps the most clearance over the horizon
+			2. no threat for hoverRetryTime_ s and the goal not reached: plan again (as if the goal were sent again)
+		*/
+		if (not this->firstGoal_ or this->goalReceived_) return;
+		if (this->hoverGuardInflight_ and this->trajectoryReady_){
+			// in flight: will a mover reach the drone along the current trajectory within the horizon? then stop here
+			std::vector<Eigen::Vector3d> obPos, obVel, obSize;
+			this->collectDynamicObstacles(obPos, obVel, obSize);
+			if (obPos.size() != 0){
+				double now = (ros::Time::now() - this->trajStartTime_).toSec();
+				double duration = this->trajectory_.getDuration();
+				bool hit = false;
+				for (int k=0; k<=10 and not hit; ++k){
+					double t = this->hoverGuardInflightHorizon_ * k / 10.0;
+					double tt = std::min(this->bsplineTraj_->getLinearReparamTime(now + t), duration);
+					Eigen::Vector3d d = this->trajectory_.at(tt);
+					for (size_t i=0; i<obPos.size(); ++i){
+						double r = 0.3 + std::max(obSize[i](0), obSize[i](1))/2.0;  // contact, no margin: only a sure hit stops
+						Eigen::Vector3d o = obPos[i] + obVel[i] * t;
+						if (std::hypot(o(0) - d(0), o(1) - d(1)) < r){ hit = true; break; }
+					}
+				}
+				if (hit){
+					this->trajectoryReady_ = false;
+					this->replan_ = false;
+					this->stop();
+					this->event("Hover guard: mover on the trajectory, stop.");
+				}
+			}
+		}
+		if (not this->hoverGuard_) return; // in-flight trigger only: once stopped, the stock behaviour (wait for a new goal)
+		bool stopped = (not this->trajectoryReady_) and (not this->replan_);
+		if (not stopped){ this->wasStopped_ = false; this->evading_ = false; return; }
+		if (not this->wasStopped_){ this->wasStopped_ = true; this->stoppedSince_ = ros::Time::now(); }
+
+		Eigen::Vector3d p (this->odom_.pose.pose.position.x, this->odom_.pose.pose.position.y, this->odom_.pose.pose.position.z);
+		std::vector<Eigen::Vector3d> obPos, obVel, obSize;
+		this->collectDynamicObstacles(obPos, obVel, obSize);
+		const int nStep = 10;
+		auto clearance = [&](const Eigen::Vector3d& q, double& worst)->bool{ // drone moving p -> q over 1 s, then holding
+			bool threat = false; worst = 1e9;
+			for (size_t i=0; i<obPos.size(); ++i){
+				double r = 0.3 + std::max(obSize[i](0), obSize[i](1))/2.0 + this->hoverGuardMargin_;
+				for (int k=0; k<=nStep; ++k){
+					double t = this->hoverGuardHorizon_ * k / nStep;
+					Eigen::Vector3d d = p + (q - p) * std::min(t, 1.0);
+					Eigen::Vector3d o = obPos[i] + obVel[i] * t;
+					double dist = std::hypot(o(0) - d(0), o(1) - d(1)) - r;
+					worst = std::min(worst, dist);
+					if (dist < 0) threat = true;
+				}
+			}
+			return threat;
+		};
+		double worstHere;
+		bool threat = clearance(p, worstHere);
+		if (threat){
+			std::vector<Eigen::Vector3d> cands;
+			for (size_t i=0; i<obPos.size(); ++i){
+				Eigen::Vector3d away (p(0) - obPos[i](0), p(1) - obPos[i](1), 0.0);
+				if (away.norm() > 1e-3) cands.push_back(away.normalized());
+				Eigen::Vector3d v (obVel[i](0), obVel[i](1), 0.0);
+				if (v.norm() > 0.05){
+					Eigen::Vector3d side (-v(1), v(0), 0.0); side.normalize();
+					cands.push_back(side); cands.push_back(-side);
+				}
+			}
+			for (int a=0; a<8; ++a) cands.push_back(Eigen::Vector3d (cos(a*PI_const/4), sin(a*PI_const/4), 0.0));
+			double best = worstHere; Eigen::Vector3d bestQ = p; bool found = false;
+			for (Eigen::Vector3d dir : cands){
+				Eigen::Vector3d q = p + dir * this->hoverGuardStep_;
+				if (not this->map_->isInMap(q) or this->map_->isInflatedOccupiedLine(p, q)) continue;
+				bool clear = true; // a disc of 0.35 m around the spot: the drone is 0.3 m in radius
+				for (int a=0; a<8 and clear; ++a){
+					Eigen::Vector3d e = q + 0.35 * Eigen::Vector3d (cos(a*PI_const/4), sin(a*PI_const/4), 0.0);
+					if (not this->map_->isInMap(e) or this->map_->isInflatedOccupied(e)) clear = false;
+				}
+				if (not clear) continue;
+				double worst;
+				clearance(q, worst);
+				if (worst > best + 0.05){ best = worst; bestQ = q; found = true; }
+			}
+			if (found){
+				geometry_msgs::PoseStamped ps;
+				ps.pose = this->odom_.pose.pose;
+				ps.pose.position.x = bestQ(0); ps.pose.position.y = bestQ(1);
+				this->updateTarget(ps);
+				if (not this->evading_) this->event("Hover guard: mover approaching, sidestep to (" + std::to_string(bestQ(0)) + ", " + std::to_string(bestQ(1)) + ").");
+				this->evading_ = true;
+			}
+			this->stoppedSince_ = ros::Time::now();
+			return;
+		}
+		if (this->evading_){ this->evading_ = false; this->stoppedSince_ = ros::Time::now(); }
+		if ((ros::Time::now() - this->stoppedSince_).toSec() < this->hoverRetryTime_) return;
+		if (AutoFlight::getPoseDistance(this->odom_.pose.pose, this->goal_.pose) < 0.3) return;
+		this->event("Hover guard: retry the plan.");
+		if (this->useGlobalPlanner_){
+			this->needGlobalPlan_ = true;
+			this->globalPlanReady_ = false;
+		}
+		this->replan_ = true;
+		this->wasStopped_ = false;
+	}
+
 	void dynamicNavigation::freeMapCB(const ros::TimerEvent&){
 		std::vector<onboardDetector::box3D> obstacles;
 		std::vector<std::pair<Eigen::Vector3d, Eigen::Vector3d>> freeRegions;
-		if (this->obstacleSource_ == "flow"){
+		if (this->obstacleSource_ == "flow" or this->obstacleSource_ == "both"){ // with both, the depth detector frees its own boxes too (dynamicMap)
 			if ((ros::Time::now() - this->flowObstacleTime_).toSec() > this->flowObstacleTimeout_) return;
 			for (onboardDetector::box3D ob : this->flowObstacles_){ // box centred on ob.z
 				Eigen::Vector3d lowerBound (ob.x-ob.x_width/2-0.3, ob.y-ob.y_width/2-0.3, ob.z-ob.z_width/2-0.3);
@@ -758,6 +923,22 @@ namespace AutoFlight{
 		else if (this->obstacleSource_ == "flow"){
 			if ((ros::Time::now() - this->flowObstacleTime_).toSec() > this->flowObstacleTimeout_) return;
 			for (onboardDetector::box3D ob : this->flowObstacles_){
+				obstaclesPos.push_back(Eigen::Vector3d (ob.x, ob.y, ob.z));
+				obstaclesVel.push_back(Eigen::Vector3d (ob.Vx, ob.Vy, 0.0));
+				obstaclesSize.push_back(Eigen::Vector3d (ob.x_width, ob.y_width, ob.z_width));
+			}
+		}
+		else if (this->obstacleSource_ == "both"){
+			// the depth detector's obstacles, plus the flow obstacles that none of them covers (sides, rear, beyond its range)
+			this->map_->getDynamicObstacles(obstaclesPos, obstaclesVel, obstaclesSize);
+			if ((ros::Time::now() - this->flowObstacleTime_).toSec() > this->flowObstacleTimeout_) return;
+			size_t nDepth = obstaclesPos.size();
+			for (onboardDetector::box3D ob : this->flowObstacles_){
+				bool covered = false;
+				for (size_t i=0; i<nDepth; ++i){
+					if (std::hypot(obstaclesPos[i](0) - ob.x, obstaclesPos[i](1) - ob.y) < this->flowMergeDist_){ covered = true; break; }
+				}
+				if (covered) continue;
 				obstaclesPos.push_back(Eigen::Vector3d (ob.x, ob.y, ob.z));
 				obstaclesVel.push_back(Eigen::Vector3d (ob.Vx, ob.Vy, 0.0));
 				obstaclesSize.push_back(Eigen::Vector3d (ob.x_width, ob.y_width, ob.z_width));

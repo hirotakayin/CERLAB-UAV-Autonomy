@@ -15,6 +15,7 @@
 #include <trajectory_planner/piecewiseLinearTraj.h>
 #include <trajectory_planner/bsplineTraj.h>
 #include <std_msgs/Float32MultiArray.h>
+#include <std_msgs/String.h>
 
 namespace AutoFlight{
 	class dynamicNavigation : public flightBase{
@@ -31,18 +32,31 @@ namespace AutoFlight{
 		ros::Timer trajExeTimer_;
 		ros::Timer visTimer_;
 		ros::Timer freeMapTimer_;
+		ros::Timer hoverGuardTimer_;
 
 		ros::Publisher rrtPathPub_;
 		ros::Publisher polyTrajPub_;
 		ros::Publisher pwlTrajPub_;
 		ros::Publisher bsplineTrajPub_;
 		ros::Publisher inputTrajPub_;
+		ros::Publisher eventPub_; // dynamicNavigation/event: planner stops, hover guard actions
 		ros::Subscriber flowObstacleSub_;
 
 		// parameters
 		bool useFakeDetector_;
-		std::string obstacleSource_; // dynamic obstacles from: "detector" (depth camera, dynamicMap), "fake" (ground truth), "flow" (360 camera flow, /opti360/obstacles)
+		std::string obstacleSource_; // dynamic obstacles from: "detector" (depth camera, dynamicMap), "fake" (ground truth), "flow" (360 camera flow, /opti360/obstacles), "both" (detector + uncovered flow)
 		double flowObstacleTimeout_; // s: flow obstacles older than this are dropped
+		bool hoverGuard_; // while stopped mid-mission: sidestep movers about to reach the drone, retry the plan after hoverRetryTime_
+		double hoverRetryTime_;
+		bool hoverGuardInflight_; // in flight (independent of hoverGuard_): drop a trajectory that a mover will reach within hoverGuardInflightHorizon_ s
+		double hoverGuardInflightHorizon_;
+		double hoverGuardHorizon_; // s: look-ahead for movers
+		double hoverGuardMargin_; // m: clearance kept beyond drone radius + obstacle half size
+		double hoverGuardStep_; // m: sidestep length
+		ros::Time stoppedSince_;
+		bool wasStopped_ = false;
+		bool evading_ = false;
+		double flowMergeDist_; // m: source both: flow obstacles within this of a depth obstacle are dropped
 		bool useGlobalPlanner_;
 		bool noYawTurning_;
 		bool useYawControl_;
@@ -87,6 +101,8 @@ namespace AutoFlight{
 		void replanCheckCB(const ros::TimerEvent&);
 		void trajExeCB(const ros::TimerEvent&);
 		void visCB(const ros::TimerEvent&);
+		void event(const std::string& s, bool print=true); // print and publish on dynamicNavigation/event
+		void hoverGuardCB(const ros::TimerEvent&); // hover_guard: sidestep and retry while stopped
 		void freeMapCB(const ros::TimerEvent&); // using fake detector or flow obstacles
 		void flowObstacleCB(const std_msgs::Float32MultiArrayConstPtr& msg);
 		void collectDynamicObstacles(std::vector<Eigen::Vector3d>& obstaclesPos, std::vector<Eigen::Vector3d>& obstaclesVel, std::vector<Eigen::Vector3d>& obstaclesSize);
