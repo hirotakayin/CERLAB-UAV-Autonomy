@@ -17,6 +17,7 @@ find_package(catkin REQUIRED COMPONENTS
   message_filters
   image_transport
   vision_msgs
+  message_generation
 )
 
 ## System dependencies are found with CMake's conventions
@@ -60,11 +61,10 @@ find_package(PCL 1.7 REQUIRED)
 # )
 
 ## Generate services in the 'srv' folder
-# add_service_files(
-#   FILES
-#   Service1.srv
-#   Service2.srv
-# )
+add_service_files(
+  FILES
+  GetDynamicObstacles.srv
+)
 
 ## Generate actions in the 'action' folder
 # add_action_files(
@@ -74,10 +74,11 @@ find_package(PCL 1.7 REQUIRED)
 # )
 
 ## Generate added messages and services with any dependencies listed here
-# generate_messages(
-#   DEPENDENCIES
-#   std_msgs
-# )
+generate_messages(
+  DEPENDENCIES
+  std_msgs
+  geometry_msgs
+)
 
 ################################################
 ## Declare ROS dynamic reconfigure parameters ##
@@ -111,8 +112,8 @@ find_package(PCL 1.7 REQUIRED)
 catkin_package(
    INCLUDE_DIRS include
    LIBRARIES onboard_detector
-   CATKIN_DEPENDS roscpp rospy std_msgs
-   DEPENDS system_lib
+   CATKIN_DEPENDS roscpp rospy std_msgs message_generation geometry_msgs
+  #  DEPENDS system_lib
 )
 
 ###########
@@ -134,6 +135,7 @@ add_library(${PROJECT_NAME}
    include/${PROJECT_NAME}/dbscan.cpp
    include/${PROJECT_NAME}/kalmanFilter.cpp
    include/${PROJECT_NAME}/fakeDetector.cpp
+   include/${PROJECT_NAME}/lidarDetector.cpp
 )
 
 ## Add cmake target dependencies of the library
@@ -157,6 +159,7 @@ add_executable(fake_detector_node src/fake_detector_node.cpp)
 ## Add cmake target dependencies of the executable
 ## same as for the library above
 # add_dependencies(${PROJECT_NAME}_node ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
+add_dependencies(${PROJECT_NAME} ${${PROJECT_NAME}_EXPORTED_TARGETS} ${catkin_EXPORTED_TARGETS})
 
 ## Specify libraries to link a library or executable target against
 # target_link_libraries(${PROJECT_NAME}_node

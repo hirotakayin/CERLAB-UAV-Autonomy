@@ -17,15 +17,16 @@ namespace onboardDetector{
     struct box3D
     {
         /* data */
-        float x, y, z;
-        float x_width, y_width, z_width;
-        float id;
-        float Vx, Vy;
-        float Ax, Ay;
+        double x, y, z;
+        double x_width, y_width, z_width;
+        double id;
+        double Vx=0, Vy=0, Vz=0;
+        double Ax=0, Ay=0, Az=0;
         bool is_human=false; // false: not detected by yolo as dynamic, true: detected by yolo
         bool is_dynamic=false; // false: not detected as dynamic(either yolo or classificationCB), true: detected as dynamic
         bool fix_size=false; // flag to force future boxes to fix size
         bool is_dynamic_candidate=false;
+        bool is_estimated=false;
     };
 
     inline geometry_msgs::Quaternion quaternion_from_rpy(double roll, double pitch, double yaw)
@@ -56,6 +57,38 @@ namespace onboardDetector{
 
     inline double angleBetweenVectors(const Eigen::Vector3d& a, const Eigen::Vector3d& b){
         return std::atan2(a.cross(b).norm(), a.dot(b));
+    }
+
+    inline Eigen::Vector3d computeCenter(const std::vector<Eigen::Vector3d> &points) {
+        Eigen::Vector3d center(0.0, 0.0, 0.0);
+        if (points.empty()) {
+            return center; 
+        }
+
+        for (const auto &p : points) {
+            center += p;
+        }
+        center /= static_cast<double>(points.size());
+
+        return center;
+    }
+
+    inline Eigen::Vector3d computeStd(const std::vector<Eigen::Vector3d> &points, const Eigen::Vector3d &center) {
+        Eigen::Vector3d stds(0.0, 0.0, 0.0);
+        if (points.empty()) {
+            return stds; 
+        }
+
+        for (const auto &p : points) {
+            Eigen::Vector3d diff = p - center;
+            stds(0) += diff(0) * diff(0);
+            stds(1) += diff(1) * diff(1);
+            stds(2) += diff(2) * diff(2);
+        }
+        stds /= static_cast<double>(points.size());
+        stds = stds.array().sqrt(); 
+
+        return stds;
     }
 }
 

@@ -31,17 +31,87 @@ namespace onboardDetector{
 			cout << "[Fake Detector]: No odom topic param. Use default: /CERLAB/quadcopter/odom" << endl;
 		}
 
+		// tracking history size
+        if (not this->nh_.getParam("history_size", this->histSize_)){
+            this->histSize_ = 5;
+            std::cout << "[Fake Detector]: No tracking history size parameter found. Use default: 5." << std::endl;
+        }
+        else{
+            std::cout << "[Fake Detector]: The history for tracking is set to: " << this->histSize_ << std::endl;
+        }  
+
 
 		this->firstTime_ = true;
 		this->gazeboSub_ = this->nh_.subscribe("/gazebo/model_states", 10, &fakeDetector::stateCB, this);
 		this->odomSub_ = this->nh_.subscribe(odomTopicName, 10, &fakeDetector::odomCB, this);
 		// this->odomSub_ = this->nh_.subscribe("/mavros/local_position/odom", 10, &fakeDetector::odomCB, this);
+		this->historyTrajPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("onboard_detector/history_trajectories", 10);
+		this->histTimer_ = this->nh_.createTimer(ros::Duration(0.033), &fakeDetector::histCB, this);
 		this->visPub_ = this->nh_.advertise<visualization_msgs::MarkerArray>("onboard_detector/GT_obstacle_bbox", 10);
 		this->visTimer_ = this->nh_.createTimer(ros::Duration(0.05), &fakeDetector::visCB, this);
+	
+		// get dynamic obstacle service
+		this->getDynamicObstacleServer_ = this->nh_.advertiseService("fake_detector/getDynamicObstacles", &fakeDetector::getDynamicObstacles, this);
 	}
 
 
+
+    bool fakeDetector::getDynamicObstacles(onboard_detector::GetDynamicObstacles::Request& req, 
+                                           onboard_detector::GetDynamicObstacles::Response& res) {
+        // Get the current robot position
+		Eigen::Vector3d currPos (req.current_position.x, req.current_position.y, req.current_position.z);
+
+        // Vector to store obstacles along with their distances
+        std::vector<std::pair<double, onboardDetector::box3D>> obstaclesWithDistances;
+
+        // Go through all obstacles and calculate distances
+        for (const onboardDetector::box3D& bbox : this->obstacleMsg_) {
+            Eigen::Vector3d obsPos(bbox.x, bbox.y, bbox.z);
+            Eigen::Vector3d diff = currPos - obsPos;
+            diff(2) = 0.;
+            double distance = diff.norm();            
+			if (distance <= req.range) {
+                obstaclesWithDistances.push_back(std::make_pair(distance, bbox));
+            }
+        }
+
+        // Sort obstacles by distance in ascending order
+        std::sort(obstaclesWithDistances.begin(), obstaclesWithDistances.end(), 
+                [](const std::pair<double, onboardDetector::box3D>& a, const std::pair<double, onboardDetector::box3D>& b) {
+                    return a.first < b.first;
+                });
+
+        // Push sorted obstacles into the response
+        for (const auto& item : obstaclesWithDistances){
+            const onboardDetector::box3D& bbox = item.second;
+
+            geometry_msgs::Vector3 pos;
+            geometry_msgs::Vector3 vel;
+            geometry_msgs::Vector3 size;
+
+            pos.x = bbox.x;
+            pos.y = bbox.y;
+            pos.z = bbox.z;
+
+            vel.x = bbox.Vx;
+            vel.y = bbox.Vy;
+            vel.z = bbox.Vz;
+
+            size.x = bbox.x_width;
+            size.y = bbox.y_width;
+            size.z = bbox.z_width;
+
+            res.position.push_back(pos);
+            res.velocity.push_back(vel);
+            res.size.push_back(size);
+        }
+
+        return true;
+    }
+
+
 	void fakeDetector::visCB(const ros::TimerEvent&){
+		this->publishHistoryTraj();
 		this->publishVisualization();
 	}
 
@@ -51,30 +121,33 @@ namespace onboardDetector{
 			this->targetIndex_ = this->findTargetIndex(allStates->name);
 			this->firstTime_ = false;
 		}
-		
 		std::vector<onboardDetector::box3D> obVec;
 		onboardDetector::box3D ob;
 		geometry_msgs::Pose p;
 		geometry_msgs::Twist tw;
-		for (int i : this->targetIndex_){
-			std::string name = allStates->name[i];
-
+		for (int i=0; i<int(this->targetIndex_.size()); ++i){
+			std::string name = allStates->name[this->targetIndex_[i]];
 			// 1. get position and velocity
-			p = allStates->pose[i];
-			tw = allStates->twist[i];
+			p = allStates->pose[this->targetIndex_[i]];
+			tw = allStates->twist[this->targetIndex_[i]];
 			ob.x = p.position.x;
 			ob.y = p.position.y;
-			ob.z = p.position.z;
-
+			if (name.size() >= 6 and name.compare(0, 6, "person") == 0){
+				ob.z = p.position.z + 0.9;
+			}
+			else{
+				ob.z = p.position.z;
+			}
+			
 			if (this->lastObVec_.size() == 0){
 				ob.Vx = 0.0;
 				ob.Vy = 0.0;
+				ob.Vz = 0.0;
 				ros::Time lastTime = ros::Time::now();
 				this->lastTimeVec_.push_back(lastTime);
 				this->lastTimeVel_.push_back(std::vector<double> {0, 0, 0});
 				update = true;
 			}
-	
 			else{
 				ros::Time currTime = ros::Time::now();
 				double dT = (currTime.toSec() - this->lastTimeVec_[i].toSec());
@@ -84,6 +157,7 @@ namespace onboardDetector{
 					double vz = (ob.z - this->lastObVec_[i].z)/dT;
 					ob.Vx = vx;
 					ob.Vy = vy;
+					ob.Vz = vz;
 					this->lastTimeVel_[i][0] = vx;
 					this->lastTimeVel_[i][1] = vy;
 					this->lastTimeVel_[i][2] = vz;
@@ -93,6 +167,7 @@ namespace onboardDetector{
 				else{
 					ob.Vx = this->lastTimeVel_[i][0];
 					ob.Vy = this->lastTimeVel_[i][1];
+					ob.Vz = this->lastTimeVel_[i][2];
 				}
 			}
 
@@ -126,6 +201,18 @@ namespace onboardDetector{
 		this->odom_ = *odom;
 	}
 
+	void fakeDetector::histCB(const ros::TimerEvent&){
+		if (this->obstacleHist_.size() == 0){
+			this->obstacleHist_.resize(this->obstacleMsg_.size());
+		}
+		for (int i=0; i<int(this->obstacleMsg_.size());i++){
+			if (int(this->obstacleHist_[i].size()) >= this->histSize_){
+				this->obstacleHist_[i].pop_back();
+			}
+			this->obstacleHist_[i].push_front(this->obstacleMsg_[i]);
+		}
+	}
+
 	std::vector<int>& fakeDetector::findTargetIndex(const std::vector<std::string>& modelNames){
 		static std::vector<int> targetIndex;
 		int countID = 0;
@@ -143,20 +230,20 @@ namespace onboardDetector{
 	void fakeDetector::updateVisMsg(){
 		std::vector<visualization_msgs::Marker> bboxVec;
 		int obIdx = 0;
-		for (onboardDetector:: box3D obstacle : this->obstacleMsg_){
+		for (const onboardDetector:: box3D& obstacle : this->obstacleMsg_){
 
 			// 12 lines for each obstacle
 			geometry_msgs::Point p1, p2, p3, p4, p5, p6, p7, p8;
 			// upper four points
-			p1.x = obstacle.x+obstacle.x_width/2; p1.y = obstacle.y+obstacle.y_width/2; p1.z = obstacle.z+obstacle.z_width;
-			p2.x = obstacle.x-obstacle.x_width/2; p2.y = obstacle.y+obstacle.y_width/2; p2.z = obstacle.z+obstacle.z_width;
-			p3.x = obstacle.x+obstacle.x_width/2; p3.y = obstacle.y-obstacle.y_width/2; p3.z = obstacle.z+obstacle.z_width;
-			p4.x = obstacle.x-obstacle.x_width/2; p4.y = obstacle.y-obstacle.y_width/2; p4.z = obstacle.z+obstacle.z_width;
+			p1.x = obstacle.x+obstacle.x_width/2; p1.y = obstacle.y+obstacle.y_width/2; p1.z = obstacle.z+obstacle.z_width/2;
+			p2.x = obstacle.x-obstacle.x_width/2; p2.y = obstacle.y+obstacle.y_width/2; p2.z = obstacle.z+obstacle.z_width/2;
+			p3.x = obstacle.x+obstacle.x_width/2; p3.y = obstacle.y-obstacle.y_width/2; p3.z = obstacle.z+obstacle.z_width/2;
+			p4.x = obstacle.x-obstacle.x_width/2; p4.y = obstacle.y-obstacle.y_width/2; p4.z = obstacle.z+obstacle.z_width/2;
 
-			p5.x = obstacle.x+obstacle.x_width/2; p5.y = obstacle.y+obstacle.y_width/2; p5.z = obstacle.z;
-			p6.x = obstacle.x-obstacle.x_width/2; p6.y = obstacle.y+obstacle.y_width/2; p6.z = obstacle.z;
-			p7.x = obstacle.x+obstacle.x_width/2; p7.y = obstacle.y-obstacle.y_width/2; p7.z = obstacle.z;
-			p8.x = obstacle.x-obstacle.x_width/2; p8.y = obstacle.y-obstacle.y_width/2; p8.z = obstacle.z;
+			p5.x = obstacle.x+obstacle.x_width/2; p5.y = obstacle.y+obstacle.y_width/2; p5.z = obstacle.z-obstacle.z_width/2;
+			p6.x = obstacle.x-obstacle.x_width/2; p6.y = obstacle.y+obstacle.y_width/2; p6.z = obstacle.z-obstacle.z_width/2;
+			p7.x = obstacle.x+obstacle.x_width/2; p7.y = obstacle.y-obstacle.y_width/2; p7.z = obstacle.z-obstacle.z_width/2;
+			p8.x = obstacle.x-obstacle.x_width/2; p8.y = obstacle.y-obstacle.y_width/2; p8.z = obstacle.z-obstacle.z_width/2;
 
 			std::vector<geometry_msgs::Point> line1Vec {p1, p2};
 			std::vector<geometry_msgs::Point> line2Vec {p1, p3};
@@ -219,6 +306,40 @@ namespace onboardDetector{
 		this->visMsg_.markers = bboxVec;
 	}
 
+	void fakeDetector::publishHistoryTraj(){
+		if (this->obstacleHist_.size() != 0){
+			visualization_msgs::MarkerArray trajMsg;
+			int countMarker = 0;
+			for (size_t i=0; i<this->obstacleHist_.size(); ++i){
+				if (this->isObstacleInSensorRange(this->obstacleHist_[i][0],2*M_PI)){
+					visualization_msgs::Marker traj;
+					traj.header.frame_id = "map";
+					traj.header.stamp = ros::Time::now();
+					traj.ns = "fake_detector";
+					traj.id = countMarker;
+					traj.type = visualization_msgs::Marker::LINE_STRIP;
+					traj.scale.x = 0.1;
+					traj.scale.y = 0.1;
+					traj.scale.z = 0.1;
+					traj.color.a = 1.0; 
+					traj.color.r = 0.0;
+					traj.color.g = 1.0;
+					traj.color.b = 0.0;
+					for (size_t j=0; j<this->obstacleHist_[i].size(); ++j){
+						geometry_msgs::Point p1;
+						onboardDetector::box3D box1 = this->obstacleHist_[i][j];
+						p1.x = box1.x; p1.y = box1.y; p1.z = box1.z;
+						traj.points.push_back(p1);
+					}
+
+					++countMarker;
+					trajMsg.markers.push_back(traj);
+				}
+			}
+			this->historyTrajPub_.publish(trajMsg);
+		}
+	}
+
 
 	void fakeDetector::publishVisualization(){
 		this->updateVisMsg();
@@ -245,16 +366,52 @@ namespace onboardDetector{
 	
 	}
 
-	void fakeDetector::getObstacles(std::vector<onboardDetector::box3D>& obstacles){
-		obstacles = this->obstacleMsg_;
+	void fakeDetector::getObstacles(std::vector<onboardDetector::box3D>& obstacles, const Eigen::Vector3d &robotSize){
+		obstacles.clear();
+		for (onboardDetector::box3D ob : this->obstacleMsg_){
+			ob.x_width += robotSize(0);
+			ob.y_width += robotSize(1);
+			ob.z_width += robotSize(2);
+			obstacles.push_back(ob);
+		}
+		// obstacles = this->obstacleMsg_;
 	}
 
-	void fakeDetector::getObstaclesInSensorRange(double fov, std::vector<onboardDetector::box3D>& obstacles){
+	void fakeDetector::getObstaclesInSensorRange(double fov, std::vector<onboardDetector::box3D>& obstacles, const Eigen::Vector3d &robotSize){
 		obstacles.clear();
 		for (onboardDetector::box3D obstacle : this->obstacleMsg_){
 			if (this->isObstacleInSensorRange(obstacle, fov)){
+				obstacle.x_width += robotSize(0);
+				obstacle.y_width += robotSize(1);
+				obstacle.z_width += robotSize(2);
 				obstacles.push_back(obstacle);
 			}
 		}
+	}
+
+	void fakeDetector::getDynamicObstaclesHist(std::vector<std::vector<Eigen::Vector3d>>& posHist, std::vector<std::vector<Eigen::Vector3d>>& velHist, std::vector<std::vector<Eigen::Vector3d>>& sizeHist, const Eigen::Vector3d &robotSize){
+		posHist.clear();
+        velHist.clear();
+        sizeHist.clear();
+
+        if (this->obstacleHist_.size()){
+            for (size_t i=0 ; i<this->obstacleHist_.size() ; ++i){
+				if (this->isObstacleInSensorRange(this->obstacleHist_[i][0],2*M_PI)){
+					std::vector<Eigen::Vector3d> obPosHist, obVelHist, obSizeHist;
+					for (size_t j=0; j<this->obstacleHist_[i].size() ; ++j){
+						Eigen::Vector3d pos(this->obstacleHist_[i][j].x, this->obstacleHist_[i][j].y, this->obstacleHist_[i][j].z);
+						Eigen::Vector3d vel(this->obstacleHist_[i][j].Vx, this->obstacleHist_[i][j].Vy, 0);
+						Eigen::Vector3d size(this->obstacleHist_[i][j].x_width, this->obstacleHist_[i][j].y_width, this->obstacleHist_[i][j].z_width);
+						size += robotSize;
+						obPosHist.push_back(pos);
+						obVelHist.push_back(vel);
+						obSizeHist.push_back(size);
+					}
+					posHist.push_back(obPosHist);
+					velHist.push_back(obVelHist);
+					sizeHist.push_back(obSizeHist);
+				}
+            }
+        }
 	}
 }
