@@ -23,7 +23,7 @@ depth_filter_margin: 10 # filter
 depth_skip_pixel: 2  # filter
 image_cols: 640
 image_rows: 480
-body_to_camera: [0.0,  0.0,  1.0,  0.09,
+body_to_camera_depth: [0.0,  0.0,  1.0,  0.09,
                 -1.0,  0.0,  0.0,  0.0 ,   
                  0.0, -1.0,  0.0,  0.095,
                  0.0,  0.0,  0.0,  1.0]
@@ -58,13 +58,7 @@ similarity_threshold: 0.02 # similiary threshold for data association matching c
 fix_size_history_threshold: 10 # History threshold (num of frames) to fix box size
 fix_size_dimension_threshold: 0.4 # dimension threshold (size of proportional) to fix box size
 
-e_p: 0.25
-e_q_pos: 0.01
-e_q_vel: 0.05
-e_q_acc: 0.05
-e_r_pos: 0.04
-e_r_vel: 0.3
-e_r_acc: 0.6
+kalman_filter_param: [0.25, 0.01, 0.05, 0.05, 0.04, 0.3, 0.6] # e_p, e_q_pos, e_q_vel, e_q_acc, e_r_pos, e_r_vel, e_r_acc
 
 kalman_filter_averaging_frames: 10
 
