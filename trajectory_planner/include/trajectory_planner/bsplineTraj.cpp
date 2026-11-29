@@ -386,6 +386,12 @@ namespace trajPlanner{
 
 	bool bsplineTraj::makePlan(nav_msgs::Path& trajectory, bool yaw){
 		bool success = this->makePlan();
+		if (not success){
+			// a failed first plan leaves bspline_ default-constructed (duration_ uninitialized): sampling it allocated
+			// until std::bad_alloc and killed the planner node. Callers use the path only on success.
+			trajectory = nav_msgs::Path();
+			return false;
+		}
 		trajectory = this->evalTrajToMsg(yaw);
 		return success;
 	}
