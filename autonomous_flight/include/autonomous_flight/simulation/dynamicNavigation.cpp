@@ -210,6 +210,13 @@ namespace AutoFlight{
 							dtTemp *= 0.8;
 						}
 
+						if (not satisfyDistanceCheck){ // crash guard: no checked path (empty, finalTimeTemp unset): going on hung the node
+							this->trajectoryReady_ = false;
+							this->stop();
+							this->replan_ = false;
+							cout << "[AutoFlight]: Stop!!! No input path passed the distance check." << endl;
+							return;
+						}
 						inputTraj = adjustedInputPolyTraj;
 						finalTime = finalTimeTemp;
 						startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -251,6 +258,13 @@ namespace AutoFlight{
 							dtTemp *= 0.8;
 						}
 
+						if (not satisfyDistanceCheck){ // crash guard: no checked path (empty, finalTimeTemp unset): going on hung the node
+							this->trajectoryReady_ = false;
+							this->stop();
+							this->replan_ = false;
+							cout << "[AutoFlight]: Stop!!! No input path passed the distance check." << endl;
+							return;
+						}
 						inputTraj = adjustedInputPolyTraj;
 						finalTime = finalTimeTemp;
 						startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -301,6 +315,13 @@ namespace AutoFlight{
 								
 								dtTemp *= 0.8; // magic number 0.8
 							}
+							if (not satisfyDistanceCheck){ // crash guard: no checked path (empty, finalTimeTemp unset): going on hung the node
+								this->trajectoryReady_ = false;
+								this->stop();
+								this->replan_ = false;
+								cout << "[AutoFlight]: Stop!!! No input path passed the distance check." << endl;
+								return;
+							}
 							inputTraj = adjustedInputCombinedTraj;
 							finalTime = finalTimeTemp - this->trajectory_.getDuration(); // need to subtract prev time since it is combined trajectory
 							startEndConditions[1] = this->polyTraj_->getVel(finalTime);
@@ -324,6 +345,13 @@ namespace AutoFlight{
 								if (satisfyDistanceCheck) break;
 								
 								dtTemp *= 0.8;
+							}
+							if (not satisfyDistanceCheck){ // crash guard: no checked path (empty, finalTimeTemp unset): going on hung the node
+								this->trajectoryReady_ = false;
+								this->stop();
+								this->replan_ = false;
+								cout << "[AutoFlight]: Stop!!! No input path passed the distance check." << endl;
+								return;
 							}
 							inputTraj = adjustedInputRestTraj;
 						}

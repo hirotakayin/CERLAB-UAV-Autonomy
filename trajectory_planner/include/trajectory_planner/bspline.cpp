@@ -5,6 +5,8 @@
 */
 
 #include <trajectory_planner/bspline.h>
+#include <ros/ros.h>
+#include <algorithm>
 
 namespace trajPlanner{
 	bspline::bspline(){}
@@ -62,6 +64,13 @@ namespace trajPlanner{
 	}
 
 	bspline bspline::getDerivative(){
+		if (this->controlPoints_.cols() < 2){
+			// an empty trajectory (no plan yet, or a failed one): Eigen asserted on the negative size and aborted the
+			// whole planner node. Return a zero derivative instead.
+			ROS_WARN_THROTTLE(1.0, "[bspline]: derivative of a trajectory with %ld control points: zero", (long)this->controlPoints_.cols());
+			int deg = std::max(this->degree_ - 1, 0);
+			return bspline (deg, Eigen::MatrixXd::Zero(3, deg + 1), this->ts_);
+		}
     	Eigen::MatrixXd ctp(this->controlPoints_.rows(), this->controlPoints_.cols() - 1);
     	for (int i=0; i<ctp.cols(); ++i){
 			ctp.col(i) = this->degree_ * (this->controlPoints_.col(i + 1) - this->controlPoints_.col(i)) / (this->knots_(i + this->degree_ + 1) - this->knots_(i + 1));

@@ -5,6 +5,7 @@
 */
 
 #include <onboard_detector/fakeDetector.h>
+#include <stdexcept>
 
 namespace onboardDetector{
 	fakeDetector::fakeDetector(const ros::NodeHandle& nh) : nh_(nh){
@@ -95,20 +96,19 @@ namespace onboardDetector{
 				}
 			}
 
-			// 2. get size (gazebo name contains size):
-			double xsize, ysize, zsize;
-			int xsizeStartIdx = name.size() - 1 - 1 - 3 * 3;
-			std::string xsizeStr = name.substr(xsizeStartIdx, 3);
-			xsize = std::stod(xsizeStr);
-
-			int ysizeStartIdx = name.size() - 1 - 3 * 2;
-			std::string ysizeStr = name.substr(ysizeStartIdx, 3);
-			ysize = std::stod(ysizeStr);
-
-			int zsizeStartIdx = name.size() - 3;
-			std::string zsizeStr = name.substr(zsizeStartIdx, 3);
-			zsize = std::stod(zsizeStr);
-			
+			// 2. get size (gazebo name contains size, e.g. person1_0.5_0.5_1.8); a name without it
+			//    (e.g. "person") would throw in substr/stod: use a person's size instead
+			double xsize = 0.5, ysize = 0.5, zsize = 1.8;
+			try{
+				if (name.size() < 12) throw std::invalid_argument("no size in name");
+				xsize = std::stod(name.substr(name.size() - 1 - 1 - 3 * 3, 3));
+				ysize = std::stod(name.substr(name.size() - 1 - 3 * 2, 3));
+				zsize = std::stod(name.substr(name.size() - 3, 3));
+			}
+			catch (const std::exception&){
+				xsize = 0.5; ysize = 0.5; zsize = 1.8;
+				ROS_WARN_THROTTLE(10.0, "[fakeDetector]: no size in model name %s: using 0.5 0.5 1.8", name.c_str());
+			}
 			ob.x_width = xsize;
 			ob.y_width = ysize;
 			ob.z_width = zsize;
