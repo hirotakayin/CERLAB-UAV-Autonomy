@@ -83,6 +83,7 @@ namespace AutoFlight{
 		nav_msgs::Path pendingPath_;
 		int pendingPathState_ = IDLE;
 		bool pendingPathReady_ = false;
+		bool pendingPathSmooth_ = false;
 		Eigen::Vector3d homePos_; // hover point above the takeoff spot
 		double homeGroundZ_ = 0.0; // height of the takeoff spot
 		Eigen::Vector3d inspectTarget_;
@@ -138,6 +139,21 @@ namespace AutoFlight{
 		// Turning in place gives optic flow no depth, and costs time at zero speed
 		bool holdYaw_ {false};
 		double travelHeading_ {0.0}; // direction of the last leg, which peering sweeps across
+		// external_planner (e.g. /ari3d, rl_planner's learned 3D planner): it replaces DEP's goal choice. Exploration asks
+		// <ext>/next for a route (Trigger, JSON message) and return home asks <ext>/home; the drone takes off to <ext>/start.
+		// A route is flown as ONE B-spline through its nodes (viaPoints_), stopping only at its end, where the planner decides
+		// again (its training scans at the decision node only). Everything else (map, B-spline, replan checks, controller,
+		// return/land, run files) is HIRE's. Empty = DEP, unchanged.
+		std::string externalPlanner_;
+		bool externalEntry_ = false; // external planner: fly the pit's entry waypoints first, retrace them going home
+		std::vector<Eigen::Vector3d> entryPoints_;
+		bool faceTravel_ {false}; // nose into the direction of travel while flying a B-spline (rate-limited)
+		bool freeRobotRegion_ {true}; // mark the takeoff box and the robot's volume as free (off for a learned planner's map)
+		std::vector<Eigen::Vector3d> viaPoints_; // nodes of the current route still to fly through (main thread)
+		bool callExternal(const std::string& name, std::string& reply, std::string& reason);
+		bool externalNext(nav_msgs::Path& path, bool& done, std::string& reason);
+		bool externalHome(nav_msgs::Path& path, std::string& reason);
+		nav_msgs::Path routePath(const std::vector<Eigen::Vector3d>& route);
 		bool makePeerPath(nav_msgs::Path& path);
 		double lastPlanSeconds_ = 0.0;
 		ros::Publisher planLogPub_;
@@ -216,9 +232,10 @@ namespace AutoFlight{
 		nav_msgs::Path makeEntryPath();
 		void onPathFinished(bool success, const char* reason="reached");
 		void applyPendingPath();
-		void setPendingPath(const nav_msgs::Path& path, int state);
-		void flyPath(const nav_msgs::Path& path, int state);
+		void setPendingPath(const nav_msgs::Path& path, int state, bool smooth=false);
+		void flyPath(const nav_msgs::Path& path, int state, bool smooth=false); // smooth: no stops between first and last pose
 		void startLanding();
+		void finishExploration(const std::string& text); // planning thread: exploration is done, go home
 		void touchdown();
 		bool findInspectViewpoint(const Eigen::Vector3d& target, Eigen::Vector3d& viewpoint);
 		nav_msgs::Path makePath(const std::vector<Eigen::Vector3d>& points, double finalYaw);

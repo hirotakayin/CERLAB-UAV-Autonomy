@@ -66,6 +66,7 @@ add_service_files(
   FILES
   CheckPosCollision.srv
   RayCast.srv
+  GetOccupancyBox.srv
 )
 
 ## Generate actions in the 'action' folder

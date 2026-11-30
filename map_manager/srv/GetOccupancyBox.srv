@@ -1,0 +1,10 @@
+# The map's voxels inside a box, one state per voxel, for a planner that keeps no map of its own
+# (rl_planner's ari3d_planner.py fetches the box before each decision). The box is clipped to the map.
+geometry_msgs/Point min   # metres
+geometry_msgs/Point max   # metres
+---
+float64 resolution
+geometry_msgs/Point origin  # min corner of the first returned voxel (metres)
+int32[] size                # voxels in x, y, z
+uint8[] cells               # 0 unknown, 1 free, 2 occupied; x fastest: ((z * size[1]) + y) * size[0] + x (uint8: rospy
+                            # gives bytes, which numpy reads without a copy)

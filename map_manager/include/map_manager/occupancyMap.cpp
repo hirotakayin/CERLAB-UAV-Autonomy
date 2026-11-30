@@ -203,6 +203,12 @@ namespace mapManager{
 		}
 		this->nh_.param<bool>(this->ns_ + "/raycast_early_stop", this->raycastEarlyStop_, true);
 		cout << this->hint_ << ": Raycast early stop: " << (this->raycastEarlyStop_ ? "on" : "off") << endl;
+		// learned-planner runs (rl_planner cfg/ari3d_bspline_*.yaml): the training map's rule. any_hit_wins: a voxel with any
+		// ray ending in it this scan counts as a hit (default: hit only if hits >= misses). min_range: returns closer than
+		// this are dropped (default 0.5 m; training uses 0.3 m)
+		this->nh_.param<bool>(this->ns_ + "/any_hit_wins", this->anyHitWins_, false);
+		this->nh_.param<double>(this->ns_ + "/min_range", this->minRange_, 0.5);
+		cout << this->hint_ << ": Any hit wins: " << (this->anyHitWins_ ? "on" : "off") << ", min range " << this->minRange_ << " m" << endl;
 
 		// p hit
 		double pHit;
@@ -542,6 +548,40 @@ namespace mapManager{
 		// publish service
 		this->collisionCheckServer_ = this->nh_.advertiseService(this->ns_ + "/check_pos_collision", &occMap::checkCollision, this);
 		this->raycastServer_ = this->nh_.advertiseService(this->ns_ + "/raycast", &occMap::getRayCast, this);
+		this->occupancyBoxServer_ = this->nh_.advertiseService(this->ns_ + "/get_occupancy_box", &occMap::getOccupancyBox, this);
+	}
+
+	bool occMap::getOccupancyBox(map_manager::GetOccupancyBox::Request& req, map_manager::GetOccupancyBox::Response& res){
+		// callbacks run on one thread (ros::spin), so the reply is a consistent snapshot between two scans
+		Eigen::Vector3d pmin (req.min.x, req.min.y, req.min.z), pmax (req.max.x, req.max.y, req.max.z);
+		Eigen::Vector3i lo, hi;
+		this->posToIndex(pmin, lo);
+		this->posToIndex(pmax, hi);
+		this->boundIndex(lo);
+		this->boundIndex(hi);
+		Eigen::Vector3i n = hi - lo + Eigen::Vector3i(1, 1, 1);
+		res.resolution = this->mapRes_;
+		Eigen::Vector3d first;
+		this->indexToPos(lo, first); // voxel centre
+		res.origin.x = first(0) - this->mapRes_ / 2.0;
+		res.origin.y = first(1) - this->mapRes_ / 2.0;
+		res.origin.z = first(2) - this->mapRes_ / 2.0;
+		res.size = {n(0), n(1), n(2)};
+		if ((n.array() <= 0).any()){
+			res.size = {0, 0, 0};
+			return true;
+		}
+		res.cells.resize(size_t(n(0)) * n(1) * n(2));
+		size_t k = 0;
+		for (int z=lo(2); z<=hi(2); ++z){
+			for (int y=lo(1); y<=hi(1); ++y){
+				for (int x=lo(0); x<=hi(0); ++x){
+					Eigen::Vector3i idx (x, y, z);
+					res.cells[k++] = this->isUnknown(idx) ? 0 : (this->isOccupied(idx) ? 2 : 1);
+				}
+			}
+		}
+		return true;
 	}
 
 	bool occMap::checkCollision(map_manager::CheckPosCollision::Request& req, map_manager::CheckPosCollision::Response& res){
@@ -804,7 +844,7 @@ namespace mapManager{
 			currPointCam(1) = this->pointcloud_.points[i].y;
 			currPointCam(2) = this->pointcloud_.points[i].z;
 			currPointMap = this->orientation_ * currPointCam + this->position_; // transform to map coordinate
-			if ((currPointMap-this->position_).norm()>=0.5){
+			if ((currPointMap-this->position_).norm()>=this->minRange_){
 				this->projPoints_[i] = currPointMap;
 			}
 			else{
@@ -932,7 +972,7 @@ namespace mapManager{
 			hit = this->countHit_[cacheAddress];
 			miss = this->countHitMiss_[cacheAddress] - hit;
 
-			if (hit >= miss and hit != 0){
+			if ((hit >= miss or this->anyHitWins_) and hit != 0){
 				logUpdateValue = this->pHitLog_;
 			}
 			else{

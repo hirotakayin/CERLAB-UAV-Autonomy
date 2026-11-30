@@ -24,6 +24,7 @@
 #include <map_manager/raycast.h>
 #include <map_manager/CheckPosCollision.h>
 #include <map_manager/RayCast.h>
+#include <map_manager/GetOccupancyBox.h>
 #include <thread>
 
 using std::cout; using std::endl;
@@ -63,6 +64,7 @@ namespace mapManager{
 		ros::Publisher mapExploredPub_;
 		ros::ServiceServer collisionCheckServer_;
 		ros::ServiceServer raycastServer_;
+		ros::ServiceServer occupancyBoxServer_;
 
 		int sensorInputMode_;
 		int localizationMode_;
@@ -92,6 +94,8 @@ namespace mapManager{
 
 		// MAP
 		double UNKNOWN_FLAG_ = 0.01;
+		bool anyHitWins_ = false; // a ray ending in a voxel this scan makes it a hit, whatever the misses (training's rule)
+		double minRange_ = 0.5; // m, returns closer than this are dropped
 		double mapRes_;
 		double groundHeight_; // ground height in z axis
 		Eigen::Vector3d mapSize_, mapSizeMin_, mapSizeMax_; // reserved min/max map size
@@ -164,6 +168,7 @@ namespace mapManager{
 		// service
 		bool checkCollision(map_manager::CheckPosCollision::Request& req, map_manager::CheckPosCollision::Response& res);		
 		bool getRayCast(map_manager::RayCast::Request& req, map_manager::RayCast::Response& res);
+		bool getOccupancyBox(map_manager::GetOccupancyBox::Request& req, map_manager::GetOccupancyBox::Response& res);
 
 		// callback
 		void depthPoseCB(const sensor_msgs::ImageConstPtr& img, const geometry_msgs::PoseStampedConstPtr& pose);

@@ -8,6 +8,7 @@
 */
 
 #include <autonomous_flight/simulation/terminalRelay.h>
+#include <autonomous_flight/simulation/utils.h>
 #include <map_manager/occupancyMap.h>
 #include <geometry_msgs/PoseStamped.h>
 #include <message_filters/subscriber.h>
@@ -91,21 +92,7 @@ namespace{
 	struct RunSample {std::string state; double t, x, y, z, pit, pitBlock, floor, floorNow, clearance, surface;};
 	struct PlanRecord {double t; Eigen::Vector3d from, goal; double pathLength, pathTime, planTime, turn; int legs, revisits;};
 
-	std::vector<double> jsonNumbers(const std::string& text, const std::string& key){
-		// the plan message is flat JSON from epic_mission.py: a number or a list of numbers per key
-		std::vector<double> values;
-		size_t at = text.find("\"" + key + "\":");
-		if (at == std::string::npos) return values;
-		at = text.find_first_of("-0123456789", at + key.size() + 3);
-		if (at == std::string::npos) return values;
-		size_t end = text[at - 1] == '[' ? text.find(']', at) : text.find_first_of(",}", at);
-		std::string list = text.substr(at, end - at);
-		std::replace(list.begin(), list.end(), ',', ' ');
-		std::istringstream stream (list);
-		double value;
-		while (stream >> value) values.push_back(value);
-		return values;
-	}
+	using AutoFlight::jsonNumbers; // utils.h
 }
 
 class epicMonitor{

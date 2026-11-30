@@ -11,10 +11,35 @@
 #include <tf2_geometry_msgs/tf2_geometry_msgs.h>
 #include <geometry_msgs/Quaternion.h>
 #include <random>
+#include <string>
+#include <vector>
+#include <cctype>
+#include <cstdlib>
 #include <Eigen/Dense>
     
 namespace AutoFlight{
     const double PI_const = 3.1415926;
+
+    // the numbers of a JSON value, by key: a number, a list or a list of lists (flattened, in order). Empty if the key
+    // is missing. For the flat JSON our planners and missions send, not a general parser
+    inline std::vector<double> jsonNumbers(const std::string& text, const std::string& key){
+        std::vector<double> out;
+        size_t i = text.find("\"" + key + "\"");
+        if (i == std::string::npos or (i = text.find(':', i)) == std::string::npos) return out;
+        int depth = 0;
+        for (++i; i < text.size(); ++i){
+            char c = text[i];
+            if (c == '['){ ++depth; continue; }
+            if (c == ']'){ if (--depth <= 0) break; continue; }
+            if (depth == 0 and (c == ',' or c == '}')) break;
+            if (c == '-' or c == '+' or c == '.' or std::isdigit(static_cast<unsigned char>(c))){
+                char* end = nullptr;
+                out.push_back(std::strtod(text.c_str() + i, &end));
+                i = size_t(end - text.c_str()) - 1;
+            }
+        }
+        return out;
+    }
     struct pose{
         double x;
         double y;
