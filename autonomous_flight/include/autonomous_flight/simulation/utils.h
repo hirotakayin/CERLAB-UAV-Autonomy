@@ -15,19 +15,28 @@
 #include <vector>
 #include <cctype>
 #include <cstdlib>
+#include <cmath>
 #include <Eigen/Dense>
     
 namespace AutoFlight{
     const double PI_const = 3.1415926;
 
+    // small readers for the flat JSON our planners and missions send (not a general parser). jsonValueAt: the index just
+    // after the ':' of a key, npos if the key is missing
+    inline size_t jsonValueAt(const std::string& text, const std::string& key){
+        size_t i = text.find("\"" + key + "\"");
+        if (i == std::string::npos or (i = text.find(':', i)) == std::string::npos) return std::string::npos;
+        return i + 1;
+    }
+
     // the numbers of a JSON value, by key: a number, a list or a list of lists (flattened, in order). Empty if the key
-    // is missing. For the flat JSON our planners and missions send, not a general parser
+    // is missing
     inline std::vector<double> jsonNumbers(const std::string& text, const std::string& key){
         std::vector<double> out;
-        size_t i = text.find("\"" + key + "\"");
-        if (i == std::string::npos or (i = text.find(':', i)) == std::string::npos) return out;
+        size_t i = jsonValueAt(text, key);
+        if (i == std::string::npos) return out;
         int depth = 0;
-        for (++i; i < text.size(); ++i){
+        for (; i < text.size(); ++i){
             char c = text[i];
             if (c == '['){ ++depth; continue; }
             if (c == ']'){ if (--depth <= 0) break; continue; }
@@ -40,6 +49,24 @@ namespace AutoFlight{
         }
         return out;
     }
+
+    // a JSON value, by key, is the literal true
+    inline bool jsonTrue(const std::string& text, const std::string& key){
+        size_t i = jsonValueAt(text, key);
+        if (i == std::string::npos) return false;
+        i = text.find_first_not_of(" ", i);
+        return i != std::string::npos and text.compare(i, 4, "true") == 0;
+    }
+
+    // a JSON string value, by key (escapes kept as sent). Empty if the key is missing
+    inline std::string jsonText(const std::string& text, const std::string& key){
+        size_t i = jsonValueAt(text, key);
+        if (i == std::string::npos or (i = text.find('"', i)) == std::string::npos) return "";
+        size_t end = i + 1;
+        while (end < text.size() and (text[end] != '"' or text[end-1] == '\\')) ++end;
+        return text.substr(i + 1, end - i - 1);
+    }
+
     struct pose{
         double x;
         double y;
@@ -128,6 +155,19 @@ namespace AutoFlight{
 
     inline double getPoseDistance(const geometry_msgs::PoseStamped& p1, const geometry_msgs::PoseStamped& p2){
         return sqrt(pow((p1.pose.position.x - p2.pose.position.x),2) + pow((p1.pose.position.y - p2.pose.position.y),2) + pow((p1.pose.position.z - p2.pose.position.z),2));    
+    }
+
+    // an angle in -pi..pi
+    inline double wrapAngle(double angle){
+        return std::atan2(std::sin(angle), std::cos(angle));
+    }
+
+    // the heading from a to b, if b is at least minHorizontal away horizontally (a vertical leg has no travel direction)
+    inline bool horizontalYaw(const Eigen::Vector3d& a, const Eigen::Vector3d& b, double& yaw, double minHorizontal=0.3){
+        Eigen::Vector3d d = b - a;
+        if (std::hypot(d(0), d(1)) < minHorizontal) return false;
+        yaw = std::atan2(d(1), d(0));
+        return true;
     }
 
     inline double getAngleDiff(double angle1, double angle2){

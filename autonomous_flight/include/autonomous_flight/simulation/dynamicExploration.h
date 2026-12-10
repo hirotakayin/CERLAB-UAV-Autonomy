@@ -147,11 +147,23 @@ namespace AutoFlight{
 		std::string externalPlanner_;
 		bool externalEntry_ = false; // external planner: fly the pit's entry waypoints first, retrace them going home
 		std::vector<Eigen::Vector3d> entryPoints_;
+		// plan_ahead (external planner): ask for the next route plan_ahead_distance before the route's last node and fly
+		// on through it without stopping or turning in place; at the node it stops and asks as before if no route came
+		bool planAhead_ = false;
+		double planAheadDistance_ = 2.0;
+		bool aheadAsked_ = false;                  // asked during this leg (main thread)
+		std::atomic<bool> aheadWanted_ {false};    // main thread -> planning thread: ask now
+		std::atomic<bool> aheadQueued_ {false};    // planning thread -> main thread: a route asked ahead is pending
+		std::atomic<bool> aheadPending_ {false};   // an ahead ask is out (set with aheadWanted_, cleared on its answer)
+		std::atomic<bool> turnAtNode_ {false};     // the ahead answer was "turn": stop at the node, full turn, then ask there
 		bool faceTravel_ {false}; // nose into the direction of travel while flying a B-spline (rate-limited)
 		bool freeRobotRegion_ {true}; // mark the takeoff box and the robot's volume as free (off for a learned planner's map)
 		std::vector<Eigen::Vector3d> viaPoints_; // nodes of the current route still to fly through (main thread)
 		bool callExternal(const std::string& name, std::string& reply, std::string& reason);
-		bool externalNext(nav_msgs::Path& path, bool& done, std::string& reason);
+		bool externalNext(nav_msgs::Path& path, bool& done, std::string& reason, bool ahead=false, bool* turn=nullptr);
+		// plan ahead while exploring: legs are flown through (no stop, no turn in place; the nose follows travel)
+		bool flyThrough() const {return this->planAhead_ and this->missionState_ == EXPLORE;}
+		void fullTurn(double startYaw, int motionGen); // four quarter turns from startYaw, stopped by a newer command
 		bool externalHome(nav_msgs::Path& path, std::string& reason);
 		nav_msgs::Path routePath(const std::vector<Eigen::Vector3d>& route);
 		bool makePeerPath(nav_msgs::Path& path);

@@ -146,6 +146,11 @@ namespace AutoFlight{
 		this->nh_.param<std::string>("autonomous_flight/external_planner", this->externalPlanner_, "");
 		this->nh_.param<bool>("autonomous_flight/face_travel", this->faceTravel_, false);
 		this->nh_.param<bool>("autonomous_flight/external_entry", this->externalEntry_, false);
+		this->nh_.param<bool>("autonomous_flight/plan_ahead", this->planAhead_, false);
+		this->nh_.param<double>("autonomous_flight/plan_ahead_distance", this->planAheadDistance_, 2.0);
+		if (this->planAhead_ and not this->externalPlanner_.empty()){
+			cout << "[AutoFlight]: Plan ahead: next route asked " << this->planAheadDistance_ << " m before a route's last node, flown on without stopping" << endl;
+		}
 		// false: leave the map alone where the robot flies (the takeoff box and the robot's volume along its path). A learned
 		// planner reading this map was trained with only its clearance box at each stop counted free, which it adds itself
 		this->nh_.param<bool>("autonomous_flight/free_robot_region", this->freeRobotRegion_, true);
@@ -328,7 +333,17 @@ namespace AutoFlight{
 				simplePath.poses.insert(simplePath.poses.end(), via.poses.begin(), via.poses.end());
 			}
 			simplePath.poses.push_back(pGoal);
-			this->pwlTraj_->updatePath(simplePath, false);
+			if (this->planAhead_ and simplePath.poses.size() > 2){
+				// plan_ahead only (off: the committed stop-and-turn timing, unchanged). A route through nodes: pwlTraj (useYaw false) puts a stop at every inner vertex, (heading change) /
+				// 0.5 rad/s long, with a vertical leg's heading taken as 0, and the B-spline is fitted to that timing: 3 s
+				// at a 90 deg corner. The yaw here is never flown (the nose follows travel), so give every pose one yaw and
+				// useYaw true: this switches pwlTraj's rotation timing off, it does not make the drone hold that yaw
+				for (geometry_msgs::PoseStamped& ps : simplePath.poses) ps.pose.orientation = pStart.pose.orientation;
+				this->pwlTraj_->updatePath(simplePath, true);
+			}
+			else{
+				this->pwlTraj_->updatePath(simplePath, false);
+			}
 			this->pwlTraj_->makePlan(inputTraj, this->bsplineTraj_->getControlPointDist());
 			// if (not this->trajectoryReady_){
 			// 	// generate new trajectory
@@ -518,27 +533,23 @@ namespace AutoFlight{
 		if (this->newWaypoints_){
 			this->replan_ = false;
 			this->trajectoryReady_ = false;
-			// face the first point flown to: the next route node of a smooth route, else the next waypoint
-			Eigen::Vector3d firstPoint (this->waypoints_.poses[1].pose.position.x, this->waypoints_.poses[1].pose.position.y, this->waypoints_.poses[1].pose.position.z);
+			// face the first point flown to: the next route node of a smooth route, else the next waypoint. A vertical leg
+			// has no travel direction: face where the path goes next
+			const geometry_msgs::Pose& next = this->waypoints_.poses[1].pose;
+			Eigen::Vector3d pos = this->currPos();
+			double yaw = AutoFlight::rpy_from_quaternion(next.orientation);
+			bool travels = false;
 			for (const Eigen::Vector3d& v : this->viaPoints_){
-				if (std::hypot(v(0) - this->odom_.pose.pose.position.x, v(1) - this->odom_.pose.pose.position.y) >= 0.3){
-					firstPoint = v;
-					break;
-				}
+				if ((travels = AutoFlight::horizontalYaw(pos, v, yaw))) break;
 			}
-			double dx = firstPoint(0) - this->odom_.pose.pose.position.x;
-			double dy = firstPoint(1) - this->odom_.pose.pose.position.y;
-			double yaw = atan2(dy, dx);
-			if (std::hypot(dx, dy) < 0.3){ // a vertical leg has no travel direction: face where the path goes next
-				yaw = AutoFlight::rpy_from_quaternion(this->waypoints_.poses[1].pose.orientation);
-			}
+			if (not travels) travels = AutoFlight::horizontalYaw(pos, Eigen::Vector3d (next.position.x, next.position.y, next.position.z), yaw);
 			// cout << "[AutoFlight]: Go to next waypoint. Press ENTER to continue rotation." << endl;
 			// std::cin.clear();
 			// fflush(stdin);
 			// std::cin.get();
-			if (std::hypot(dx, dy) >= 0.3) this->travelHeading_ = atan2(dy, dx);
+			if (travels) this->travelHeading_ = yaw;
 			int motionGen = this->motionGen_;
-			if (not this->holdYaw_) this->moveToOrientation(yaw, this->desiredAngularVel_);
+			if (not this->holdYaw_ and not this->flyThrough()) this->moveToOrientation(yaw, this->desiredAngularVel_);
 			if (motionGen != this->motionGen_) return; // a command replaced this leg while rotating
 			// cout << "[AutoFlight]: Press ENTER to move forward." << endl;
 			// std::cin.clear();
@@ -559,6 +570,18 @@ namespace AutoFlight{
 		// cout << "outside the if" << endl;
 		// cout << "waypoints size: " << this->waypoints_.poses.size() << endl;
 		// cout << "current waypoint idx: " << this->waypointIdx_ << endl;
+		if (this->flyThrough() and not this->externalPlanner_.empty() and not this->peering_
+		    and not this->aheadAsked_ and this->trajectoryReady_ and this->viaPoints_.empty() and this->waypoints_.poses.size() != 0
+		    and this->waypointIdx_ >= int(this->waypoints_.poses.size())){
+			// the route's last leg (its nodes before the last are passed): ask for the next route while still flying
+			Eigen::Vector3d goalPos (this->goal_.pose.position.x, this->goal_.pose.position.y, this->goal_.pose.position.z);
+			if ((this->currPos() - goalPos).norm() <= this->planAheadDistance_){
+				this->aheadAsked_ = true;
+				this->aheadPending_ = true;
+				this->aheadWanted_ = true;
+			}
+		}
+
 		if (this->waypoints_.poses.size() != 0 and this->isReach(this->goal_, this->reachGoalDistance_, false) and this->waypointIdx_ <= int(this->waypoints_.poses.size())){
 			// cout << "1" << endl;
 			// when reach current goal point, reset replan and trajectory ready
@@ -572,8 +595,24 @@ namespace AutoFlight{
 			geometry_msgs::Quaternion quat = this->goal_.pose.orientation;
 			double yaw = AutoFlight::rpy_from_quaternion(quat);
 			int motionGen = this->motionGen_;
-			this->waitTime(this->wpStablizeTime_);
-			if (not this->holdYaw_) this->moveToOrientation(yaw, this->desiredAngularVel_);
+			bool turn = not this->flyThrough();
+			bool fullTurn = false;
+			if (not turn and this->waypointIdx_ >= int(this->waypoints_.poses.size())){
+				// the route's last node: an ahead ask may still be out; its answer says whether to turn here
+				ros::WallTime until = ros::WallTime::now() + ros::WallDuration(5.0);
+				while (ros::ok() and this->aheadPending_ and ros::WallTime::now() < until and motionGen == this->motionGen_){
+					ros::spinOnce();
+					ros::WallDuration(0.02).sleep();
+				}
+				fullTurn = this->turnAtNode_.exchange(false);
+			}
+			if (turn or fullTurn) this->waitTime(this->wpStablizeTime_);
+			if (turn and not this->holdYaw_) this->moveToOrientation(yaw, this->desiredAngularVel_);
+			if (fullTurn){
+				// turn on demand (ari3d ~turn_on_demand): a lower node next to this one waits on voxels the tilted lidar
+				// has not seen; a full turn here, in four quarter turns as initial_scan, then the decision at the stop
+				this->fullTurn(AutoFlight::rpy_from_quaternion(this->odom_.pose.pose.orientation), motionGen);
+			}
 			cout << "[AutoFlight]: Finish rotation." << endl;
 			if (motionGen != this->motionGen_) return; // a command replaced this leg while rotating: it did not finish
 			// cout << "[AutoFlight]: Press ENTER to move forward." << endl;
@@ -630,6 +669,7 @@ namespace AutoFlight{
 		// }
 
 		if (this->trajectoryReady_){
+			Eigen::Vector3d trajEnd = this->trajectory_.at(this->trajectory_.getDuration());
 			// only exploration goals must be known free with a safety margin (DEP check); entry, return, inspection
 			// and landing goals may lie in unobserved space (e.g. the lidar's blind cone), so only reject them when occupied.
 			// A peer is a sensing move to look before going, so its sideways ends are usually not observed yet either
@@ -643,8 +683,7 @@ namespace AutoFlight{
 					return;
 				}
 			}
-			else if (this->externalPlanner_.empty() ? not this->expPlanner_->isPosValid(this->trajectory_.at(this->trajectory_.getDuration()))
-			                                        : this->map_->isInflatedOccupied(Eigen::Vector3d (this->trajectory_.at(this->trajectory_.getDuration())))){
+			else if (this->externalPlanner_.empty() ? not this->expPlanner_->isPosValid(trajEnd) : this->map_->isInflatedOccupied(trajEnd)){
 				// DEP's goal check holds DEP's clearance rule; an external planner's goals are only held to the map's inflation
 				this->trajectoryReady_ = false;
 				this->replan_ = false;
@@ -720,8 +759,7 @@ namespace AutoFlight{
 				if (this->faceTravel_ and not this->holdYaw_ and std::hypot(vel(0), vel(1)) > 0.3){
 					// a smooth route turns between its nodes without stopping: turn the nose with it, a little ahead of the
 					// current heading each tick (so the turn rate stays moderate)
-					double diff = atan2(vel(1), vel(0)) - target.yaw;
-					diff = atan2(sin(diff), cos(diff));
+					double diff = AutoFlight::wrapAngle(atan2(vel(1), vel(0)) - target.yaw);
 					target.yaw += std::max(-0.15, std::min(0.15, diff));
 				}
 				target.position.x = pos(0);
@@ -843,6 +881,12 @@ namespace AutoFlight{
 			this->moveToOrientation(0, this->desiredAngularVel_);
 			cout << "[AutoFlight]: End initial scan." << endl; 
 		}		
+	}
+
+	void dynamicExploration::fullTurn(double startYaw, int motionGen){
+		for (int k=1; k<=4 and motionGen == this->motionGen_; ++k){
+			this->moveToOrientation(AutoFlight::wrapAngle(startYaw - k * PI_const / 2.0), this->desiredAngularVel_); // it needs -pi..pi
+		}
 	}
 
 	void dynamicExploration::getStartEndConditions(std::vector<Eigen::Vector3d>& startEndConditions){
@@ -1040,16 +1084,46 @@ namespace AutoFlight{
 				continue;
 			}
 
+			if (not this->externalPlanner_.empty() and this->aheadWanted_.exchange(false) and this->missionState_ == EXPLORE){
+				// plan ahead: the route after the node being flown to, decided there; spliced onto the leg by flyPath
+				nav_msgs::Path path;
+				bool done = false;
+				std::string reason;
+				bool turnHere = false;
+				bool ok = this->externalNext(path, done, reason, true, &turnHere);
+				if (ok and turnHere){
+					this->turnAtNode_ = true; // before aheadPending_ clears: the arrival reads it after the wait
+					this->aheadPending_ = false;
+					this->logEvent("Turn on demand at the node (" + reason + ")");
+					continue;
+				}
+				this->aheadPending_ = false;
+				if (this->missionState_ != EXPLORE or this->pendingCommand_ != CMD_NONE) continue;
+				if (ok and not done and path.poses.size() >= 2){
+					this->aheadQueued_ = true;
+					this->explorationReplan_ = false; // the node may have been reached meanwhile: this route is the answer
+					this->recordPlan(path, "learned");
+					this->setPendingPath(path, EXPLORE, true);
+				}
+				else if (not (ok and done)){ // done: stop at the node; the ask there gets "done" again
+					this->logEvent("No route ahead from " + this->externalPlanner_ + " (" + reason + "): stopping at the node");
+				}
+				continue;
+			}
+
 			if (this->missionState_ != EXPLORE or not this->explorationReplan_) continue;
+
+			if (this->aheadQueued_){
+				this->explorationReplan_ = false; // reached the node just before the route asked ahead was applied
+				continue;
+			}
 
 			if (not this->externalPlanner_.empty()){
 				// the external planner picks the route (it keeps its own done rule); DEP is not asked
 				nav_msgs::Path path;
 				bool done = false;
 				std::string reason;
-				ros::WallTime startTime = ros::WallTime::now();
 				bool ok = this->externalNext(path, done, reason);
-				this->lastPlanSeconds_ = (ros::WallTime::now() - startTime).toSec();
 				if (this->missionState_ != EXPLORE or this->pendingCommand_ != CMD_NONE) continue; // a command arrived meanwhile
 				if (ok and done){
 					failCount = 0;
@@ -1494,6 +1568,9 @@ namespace AutoFlight{
 		if (path.poses.size() < 2) return;
 		++this->motionGen_;
 		this->viaPoints_.clear();
+		this->aheadAsked_ = false;
+		this->aheadQueued_ = false;
+		this->turnAtNode_ = false;
 		if (smooth and path.poses.size() > 2){
 			// one leg from the first pose to the last; the poses between are flown through (plannerCB), not stopped at
 			for (size_t i=1; i+1<path.poses.size(); ++i){
@@ -1626,25 +1703,6 @@ namespace AutoFlight{
 			for (size_t i=0; i+2<v.size(); i+=3) points.push_back(Eigen::Vector3d (v[i], v[i+1], v[i+2]));
 			return points;
 		}
-
-		bool jsonTrue(const std::string& json, const std::string& key){
-			size_t k = json.find("\"" + key + "\"");
-			if (k == std::string::npos) return false;
-			size_t i = json.find(':', k);
-			if (i == std::string::npos) return false;
-			size_t v = json.find_first_not_of(" ", i + 1);
-			return v != std::string::npos and json.compare(v, 4, "true") == 0;
-		}
-
-		std::string jsonText(const std::string& json, const std::string& key){
-			size_t k = json.find("\"" + key + "\"");
-			if (k == std::string::npos) return "";
-			size_t a = json.find('"', json.find(':', k) + 1);
-			if (a == std::string::npos) return "";
-			size_t b = a + 1;
-			while (b < json.size() and (json[b] != '"' or json[b-1] == '\\')) ++b;
-			return json.substr(a + 1, b - a - 1);
-		}
 	}
 
 	nav_msgs::Path dynamicExploration::routePath(const std::vector<Eigen::Vector3d>& route){
@@ -1655,9 +1713,8 @@ namespace AutoFlight{
 		}
 		nav_msgs::Path path = this->makePath(points, this->currYaw());
 		double yaw = this->currYaw();
-		for (size_t i=points.size(); i-- > 1;){
-			Eigen::Vector3d d = points[i] - points[i-1];
-			if (std::hypot(d(0), d(1)) >= 0.3){ yaw = atan2(d(1), d(0)); break; }
+		for (size_t i=points.size()-1; i>0; --i){
+			if (AutoFlight::horizontalYaw(points[i-1], points[i], yaw)) break;
 		}
 		path.poses.back().pose.orientation = AutoFlight::quaternion_from_rpy(0, 0, yaw);
 		return path;
@@ -1671,16 +1728,26 @@ namespace AutoFlight{
 			return false;
 		}
 		reply = srv.response.message;
-		reason = jsonText(reply, "reason");
+		reason = AutoFlight::jsonText(reply, "reason");
 		return srv.response.success;
 	}
 
-	bool dynamicExploration::externalNext(nav_msgs::Path& path, bool& done, std::string& reason){
+	bool dynamicExploration::externalNext(nav_msgs::Path& path, bool& done, std::string& reason, bool ahead, bool* turn){
 		// <ext>/next: {"done", "reason", "from": the node it decided at, "route": nodes after it, ...}
+		// <ext>/next_ahead: the same, decided at the node the robot is flying to (no scan at the stop); the path goes
+		// from the robot through that node ("from") on along the route
 		std::string m;
-		if (not this->callExternal("next", m, reason)) return false;
-		done = jsonTrue(m, "done");
+		ros::WallTime startTime = ros::WallTime::now();
+		bool answered = this->callExternal(ahead ? "next_ahead" : "next", m, reason);
+		this->lastPlanSeconds_ = (ros::WallTime::now() - startTime).toSec();
+		if (not answered) return false;
+		done = AutoFlight::jsonTrue(m, "done");
 		if (done) return true;
+		if (turn != nullptr and AutoFlight::jsonTrue(m, "turn")){
+			// {"turn": true, "reason"}: no route ahead; stop at the node, turn there, then ask /next
+			*turn = true;
+			return true;
+		}
 		std::vector<Eigen::Vector3d> from = jsonPoints(m, "from"), route = jsonPoints(m, "route");
 		if (route.empty()){
 			reason = "empty route";
@@ -1695,7 +1762,7 @@ namespace AutoFlight{
 	bool dynamicExploration::externalHome(nav_msgs::Path& path, std::string& reason){
 		// <ext>/home: {"ok", "reason", "from", "route": nodes after "from", ending at its start node}; then to home
 		std::string m;
-		if (not this->callExternal("home", m, reason) or not jsonTrue(m, "ok")) return false;
+		if (not this->callExternal("home", m, reason) or not AutoFlight::jsonTrue(m, "ok")) return false;
 		std::vector<Eigen::Vector3d> points = jsonPoints(m, "from"), route = jsonPoints(m, "route");
 		points.insert(points.end(), route.begin(), route.end());
 		points.insert(points.end(), this->entryPoints_.rbegin(), this->entryPoints_.rend()); // empty unless external_entry

@@ -576,8 +576,9 @@ namespace mapManager{
 		for (int z=lo(2); z<=hi(2); ++z){
 			for (int y=lo(1); y<=hi(1); ++y){
 				for (int x=lo(0); x<=hi(0); ++x){
-					Eigen::Vector3i idx (x, y, z);
-					res.cells[k++] = this->isUnknown(idx) ? 0 : (this->isOccupied(idx) ? 2 : 1);
+					// isUnknown / isOccupied without their in-map checks: lo..hi is already bounded to the map
+					double o = this->occupancy_[this->indexToAddress(x, y, z)];
+					res.cells[k++] = o < this->pMinLog_ ? 0 : (o >= this->pOccLog_ ? 2 : 1);
 				}
 			}
 		}
