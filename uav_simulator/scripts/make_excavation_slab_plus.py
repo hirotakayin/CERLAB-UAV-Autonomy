@@ -15,37 +15,85 @@ corridor cut into each side wall at mid-length, so the pit's outline seen from a
   collision is only a thin foot plate, as in the other dynamic worlds: the depth camera sees them, the LiDAR does not):
   all on story 2.
 
-  make_excavation_slab_plus.py [--preview out.png]
-writes models/excavation_slab_plus/{excavation_slab_plus.sdf, model.config} and
-worlds/excavation_slab_plus/excavation_slab_plus.world; --preview also draws a plan and a section (needs matplotlib).
+excavation_slab_plus2x (--world excavation_slab_plus2x): the same pit with x and y doubled, depth and drone-sized parts
+kept (story heights, slabs, 0.4 m columns, 3.5 m wall gaps). Pit interior x [0, 30], y [5, 65]; covered middle y [19, 51]
+with 7 x 7 columns per story at the same spacing (x 3.75 ... 26.25, y 23 ... 47); staggered walls at y 25 and 45;
+corridors x [-20, 0] and [30, 50], y [27, 43] (16 m wide, 20 m deep: their far half is past the 16 m LiDAR range from
+the pit, so the drone has to go in to see it). 8 people on story 2: two across the '+', four along the pit, one loop in
+each corridor. Takeoff at (15, 2).
+
+  make_excavation_slab_plus.py [--world excavation_slab_plus|excavation_slab_plus2x] [--preview out.png]
+writes models/<world>/{<world>.sdf, model.config} and worlds/<world>/<world>.world; --preview also draws a plan and a
+section (needs matplotlib).
 Run it in uav_simulator:  roslaunch uav_simulator start_world.launch world:=excavation_slab_plus/excavation_slab_plus.world
-spawn_x:=7.5 spawn_y:=2
+spawn_x:=7.5 spawn_y:=2   (excavation_slab_plus2x: spawn_x:=15 spawn_y:=2)
 """
 import argparse
 import os
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NAME = 'excavation_slab_plus'
 
-W, Y0, Y1, FLOOR = 15.0, 5.0, 35.0, -10.0          # pit interior x [0, W], y [Y0, Y1], floor z
-T = 0.5                                             # wall thickness
-COVER = (12.0, 28.0)                                # covered middle (y)
-SLABS = [(-6.5, -6.2), (-2.7, -2.4)]               # slab 1, slab 2 (z bottom, top)
-COLS_X, COLS_Y, COL = (3.75, 7.5, 11.25), (16.0, 20.0, 24.0), 0.4
-STAGGER = [(15.0, 0.0, W - 3.5), (25.0, 3.5, W)]   # story-1 walls: y, x from, x to (3.5 m gaps)
-STAGGER_T = 0.4
-CORR_Y, CORR_D = (16.0, 24.0), 10.0                 # corridor y span, depth into the side
-APRON = (-20.0, W + 20.0, -5.0, 45.0)               # apron x, y extent
-TAKEOFF = (7.5, 2.0)
+# Each world's layout; main() makes one of them the module's globals before writing. Names:
+#   W, Y0, Y1, FLOOR   pit interior x [0, W], y [Y0, Y1], floor z
+#   T                  wall thickness
+#   COVER              covered middle (y)
+#   SLABS              slab 1, slab 2 (z bottom, top)
+#   COLS_X, COLS_Y, COL  column centres and width
+#   STAGGER            story-1 walls: y, x from, x to (3.5 m gaps)
+#   CORR_Y, CORR_D     corridor y span, depth into the side
+#   APRON              apron x, y extent
+#   PEOPLE             (speed m/s, waypoints x, y on story 2 = slab 1 top). Walks avoid the columns by >= 1.6 m
+LAYOUTS = {
+    'excavation_slab_plus': dict(
+        W=15.0, Y0=5.0, Y1=35.0, FLOOR=-10.0, T=0.5, COVER=(12.0, 28.0), SLABS=[(-6.5, -6.2), (-2.7, -2.4)],
+        COLS_X=(3.75, 7.5, 11.25), COLS_Y=(16.0, 20.0, 24.0), COL=0.4,
+        STAGGER=[(15.0, 0.0, 15.0 - 3.5), (25.0, 3.5, 15.0)], STAGGER_T=0.4,
+        CORR_Y=(16.0, 24.0), CORR_D=10.0, APRON=(-20.0, 15.0 + 20.0, -5.0, 45.0), TAKEOFF=(7.5, 2.0),
+        PEOPLE=[
+            (0.5, [(-8.0, 18.0), (15.0 + 8.0, 18.0)]),      # across the '+': left corridor end to right corridor end
+            (0.6, [(5.6, 13.0), (5.6, 27.0)]),              # along the pit between column rows
+            (0.6, [(9.4, 27.0), (9.4, 13.0)]),
+            (0.4, [(20.0, 17.0), (20.0, 23.0), (23.0, 23.0), (23.0, 17.0)]),   # in the right corridor
+        ],
+        WORLD_NAME='Excavation_Slab_Plus',
+        DESCRIPTION="""\
+    excavation_slab 50 % wider, two stories, '+' outline (scripts/make_excavation_slab_plus.py). Pit interior x [0, 15],
+    y [5, 35], z [-10, 0], z = 0 apron, both ends open. Covered middle y [12, 28]: story 1 (floor -10, slab 1 [-6.5, -6.2],
+    staggered walls at y 15 and 25) and story 2 (floor -6.2, slab 2 [-2.7, -2.4]), 9 columns each. Corridors x [-10, 0] and
+    [15, 25], y [16, 24], both stories, roofed. People walk on story 2 (the world file). Takeoff at (7.5, 2)."""),
+    'excavation_slab_plus2x': dict(
+        W=30.0, Y0=5.0, Y1=65.0, FLOOR=-10.0, T=0.5, COVER=(19.0, 51.0), SLABS=[(-6.5, -6.2), (-2.7, -2.4)],
+        COLS_X=tuple(3.75 * k for k in range(1, 8)), COLS_Y=tuple(23.0 + 4.0 * k for k in range(7)), COL=0.4,
+        STAGGER=[(25.0, 0.0, 30.0 - 3.5), (45.0, 3.5, 30.0)], STAGGER_T=0.4,
+        CORR_Y=(27.0, 43.0), CORR_D=20.0, APRON=(-40.0, 30.0 + 40.0, -10.0, 85.0), TAKEOFF=(15.0, 2.0),
+        PEOPLE=[
+            (0.5, [(-16.0, 33.0), (46.0, 33.0)]),           # across the '+', between column rows y 31 and 35
+            (0.5, [(46.0, 37.0), (-16.0, 37.0)]),           # back across, between rows y 35 and 39
+            (0.6, [(5.625, 21.0), (5.625, 49.0)]),          # along the pit, midway between column lines
+            (0.6, [(13.125, 49.0), (13.125, 21.0)]),
+            (0.6, [(16.875, 21.0), (16.875, 49.0)]),
+            (0.6, [(24.375, 49.0), (24.375, 21.0)]),
+            (0.4, [(40.0, 29.0), (40.0, 41.0), (46.0, 41.0), (46.0, 29.0)]),   # in the right corridor
+            (0.4, [(-10.0, 41.0), (-10.0, 29.0), (-16.0, 29.0), (-16.0, 41.0)]),   # in the left corridor
+        ],
+        WORLD_NAME='Excavation_Slab_Plus2x',
+        DESCRIPTION="""\
+    excavation_slab_plus with x and y doubled (scripts/make_excavation_slab_plus.py --world excavation_slab_plus2x). Pit
+    interior x [0, 30], y [5, 65], z [-10, 0], z = 0 apron, both ends open. Covered middle y [19, 51]: story 1 (floor -10,
+    slab 1 [-6.5, -6.2], staggered walls at y 25 and 45) and story 2 (floor -6.2, slab 2 [-2.7, -2.4]), 49 columns each.
+    Corridors x [-20, 0] and [30, 50], y [27, 43], both stories, roofed. 8 people on story 2. Takeoff at (15, 2)."""),
+}
 
-# story-2 floor = slab 1 top. Walks avoid the columns (x 3.75 / 7.5 / 11.25, y 16 / 20 / 24) by >= 1.6 m
-Z2 = SLABS[0][1]
-PEOPLE = [   # (speed m/s, waypoints x, y on story 2)
-    (0.5, [(-8.0, 18.0), (W + 8.0, 18.0)]),         # across the '+': left corridor end to right corridor end
-    (0.6, [(5.6, 13.0), (5.6, 27.0)]),              # along the pit between column rows
-    (0.6, [(9.4, 27.0), (9.4, 13.0)]),
-    (0.4, [(W + 5.0, 17.0), (W + 5.0, 23.0), (W + 8.0, 23.0), (W + 8.0, 17.0)]),   # in the right corridor
-]
+
+def use_layout(name):
+    """Make world `name`'s layout the module's globals (the functions below read them)."""
+    global NAME, Z2
+    NAME = name
+    globals().update(LAYOUTS[name])
+    Z2 = SLABS[0][1]
+
+
+use_layout('excavation_slab_plus')
 
 GREY, DARK, BROWN, CONC = (0.5, 0.5, 0.5), (0.4, 0.4, 0.4), (0.45, 0.33, 0.22), (0.62, 0.6, 0.56)
 
@@ -110,19 +158,17 @@ def model_sdf(bs):
     return '\n'.join(out)
 
 
-MODEL_CONFIG = """<?xml version="1.0"?>
+def model_config():
+    return """<?xml version="1.0"?>
 <model>
   <name>%s</name>
   <version>1.0</version>
   <sdf version="1.7">%s.sdf</sdf>
   <description>
-    excavation_slab 50 %% wider, two stories, '+' outline (scripts/make_excavation_slab_plus.py). Pit interior x [0, 15],
-    y [5, 35], z [-10, 0], z = 0 apron, both ends open. Covered middle y [12, 28]: story 1 (floor -10, slab 1 [-6.5, -6.2],
-    staggered walls at y 15 and 25) and story 2 (floor -6.2, slab 2 [-2.7, -2.4]), 9 columns each. Corridors x [-10, 0] and
-    [15, 25], y [16, 24], both stories, roofed. People walk on story 2 (the world file). Takeoff at (7.5, 2).
+%s
   </description>
 </model>
-""" % (NAME, NAME)
+""" % (NAME, NAME, DESCRIPTION)
 
 
 def person(i, speed, pts):
@@ -151,7 +197,7 @@ def world():
     return """<?xml version="1.0" ?>
 <!-- written by scripts/make_excavation_slab_plus.py: edit that, not this -->
 <sdf version="1.7">
-  <world name="Excavation_Slab_Plus">
+  <world name="%s">
     <include>
       <uri>model://sun</uri>
     </include>
@@ -161,7 +207,7 @@ def world():
     </include>
 %s  </world>
 </sdf>
-""" % (NAME, ppl)
+""" % (WORLD_NAME, NAME, ppl)
 
 
 def preview(bs, path):
@@ -174,7 +220,7 @@ def preview(bs, path):
     a.add_patch(Rectangle((0, Y0), W, Y1 - Y0, fc='#dfe9f5', ec='k', lw=1.2, label='pit (open above)'))
     for x0 in (-CORR_D, W):
         a.add_patch(Rectangle((x0, CORR_Y[0]), CORR_D, CORR_Y[1] - CORR_Y[0], fc='#f3e6cf', ec='k', lw=1.2, hatch='//', label=None))
-    a.add_patch(Rectangle((0, COVER[0]), W, COVER[1] - COVER[0], fc='none', ec='#555', ls='--', lw=1.2))
+    a.add_patch(Rectangle((0, COVER[0]), W, COVER[1] - COVER[0], fc='none', ec='#555555', ls='--', lw=1.2))
     for n, (x0, x1), (y0, y1), z, c in bs:
         if n.startswith('col1') or n.startswith('stagger'):
             a.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=c, ec='k', lw=0.5))
@@ -183,24 +229,26 @@ def preview(bs, path):
         a.plot(xs, ys, '-o', ms=3, lw=1.5, color='C3')                  # walked back and forth, not round
         a.annotate('p%d %.1f m/s' % (i + 1, v), pts[0], fontsize=8, color='C3', xytext=(3, 3), textcoords='offset points')
     a.plot(*TAKEOFF, 'k^', ms=9); a.annotate('takeoff', TAKEOFF, xytext=(6, -4), textcoords='offset points', fontsize=8)
-    a.text(W / 2, COVER[1] + 0.4, 'covered y 12-28 (2 stories)', ha='center', fontsize=8, color='#555')
+    a.text(W / 2, COVER[1] + 0.4, 'covered y %g-%g (2 stories)' % COVER, ha='center', fontsize=8, color='#555555')
     a.text(-CORR_D / 2, CORR_Y[1] + 0.5, 'corridor (roofed)', ha='center', fontsize=8)
     a.text(W + CORR_D / 2, CORR_Y[1] + 0.5, 'corridor (roofed)', ha='center', fontsize=8)
     a.set_xlim(-CORR_D - 2, W + CORR_D + 2); a.set_ylim(0, Y1 + 3); a.set_aspect('equal'); a.grid(alpha=0.3)
     a.set_title('Plan (columns, story-1 walls brown; people on story 2, red)'); a.set_xlabel('x (m)'); a.set_ylabel('y (m)')
-    # section through the middle, y = 18 (the corridors' axis, between column rows): x-z
-    ycut = 18.0
+    # section through the corridors along person 1's walk (between column rows): x-z
+    ycut = PEOPLE[0][1][0][1]
+    yback = min(c for c in COLS_Y if c > ycut)
     for n, (x0, x1), (y0, y1), (z0, z1), c in bs:
         if y0 <= ycut <= y1 and not n.startswith('apron'):
             s.add_patch(Rectangle((x0, z0), x1 - x0, z1 - z0, fc=c, ec='k', lw=0.4))
-    for n, (x0, x1), (y0, y1), (z0, z1), c in bs:    # columns behind the cut (y 20), lighter
-        if n.startswith('col') and abs((y0 + y1) / 2 - 20.0) < 0.1:
+    for n, (x0, x1), (y0, y1), (z0, z1), c in bs:    # columns of the row behind the cut, lighter
+        if n.startswith('col') and abs((y0 + y1) / 2 - yback) < 0.1:
             s.add_patch(Rectangle((x0, z0), x1 - x0, z1 - z0, fc=c, ec='none', alpha=0.35))
     s.add_patch(Rectangle((-CORR_D - 4, -0.1), CORR_D + 4, 0.1, fc=DARK, ec='k', lw=0.4))
     s.add_patch(Rectangle((W, -0.1), CORR_D + 4, 0.1, fc=DARK, ec='k', lw=0.4))
     for zf, lab in ((FLOOR, 'story 1'), (Z2, 'story 2')):
         s.text(W / 2, zf + 1.6, lab, ha='center', fontsize=9)
-    s.plot([-8, W + 8], [Z2 + 0.9] * 2, 'C3--', lw=1); s.text(-8, Z2 + 1.05, 'p1 walk', color='C3', fontsize=8)
+    wx = [q[0] for q in PEOPLE[0][1]]
+    s.plot([min(wx), max(wx)], [Z2 + 0.9] * 2, 'C3--', lw=1); s.text(min(wx), Z2 + 1.05, 'p1 walk', color='C3', fontsize=8)
     s.set_xlim(-CORR_D - 2, W + CORR_D + 2); s.set_ylim(FLOOR - 1, 2); s.set_aspect('equal'); s.grid(alpha=0.3)
     s.set_title('Section at y = %g (through both corridors)' % ycut); s.set_xlabel('x (m)'); s.set_ylabel('z (m)')
     fig.tight_layout(); fig.savefig(path, dpi=110)
@@ -209,13 +257,15 @@ def preview(bs, path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--world', choices=sorted(LAYOUTS), default='excavation_slab_plus')
     ap.add_argument('--preview', help='also draw a plan and a section into this PNG')
     a = ap.parse_args()
+    use_layout(a.world)
     bs = boxes()
     md, wd = os.path.join(HERE, 'models', NAME), os.path.join(HERE, 'worlds', NAME)
     os.makedirs(md, exist_ok=True); os.makedirs(wd, exist_ok=True)
     open(os.path.join(md, NAME + '.sdf'), 'w').write(model_sdf(bs))
-    open(os.path.join(md, 'model.config'), 'w').write(MODEL_CONFIG)
+    open(os.path.join(md, 'model.config'), 'w').write(model_config())
     open(os.path.join(wd, NAME + '.world'), 'w').write(world())
     print('%d boxes, %d people -> %s, %s' % (len(bs), len(PEOPLE), md, wd))
     if a.preview:
