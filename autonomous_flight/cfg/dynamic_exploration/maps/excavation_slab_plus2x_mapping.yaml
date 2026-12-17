@@ -1,0 +1,5 @@
+# map size for excavation_slab_plus2x, loaded into the occupancy map of the DEP planner (/dynamic_map)
+ground_height: -10.5 # m, just below the pit floor
+map_size: [112, 140, 15] # x [-56, 56], y [-70, 70]; z [-10.5, 4.5]
+local_update_range: [20, 20, 15]
+local_map_size: [112, 140, 15]
