@@ -1,0 +1,157 @@
+<?xml version="1.0"?>
+<!-- written by scripts/make_excavation_slab_plus.py: edit that, not this -->
+<sdf version="1.7">
+  <model name="excavation_slab_plus">
+    <static>true</static>
+    <link name="excavation_link">
+      <inertial><mass>1.0</mass><inertia><ixx>1e-6</ixx><ixy>0</ixy><ixz>0</ixz><iyy>1e-6</iyy><iyz>0</iyz><izz>1e-6</izz></inertia></inertial>
+      <collision name="apron_left_collision"><pose>-10 20 -0.05 0 0 0</pose><geometry><box><size>20 50 0.1</size></box></geometry></collision>
+      <visual name="apron_left_visual"><pose>-10 20 -0.05 0 0 0</pose><geometry><box><size>20 50 0.1</size></box></geometry>
+        <material><ambient>0.4 0.4 0.4 1.0</ambient><diffuse>0.4 0.4 0.4 1.0</diffuse></material></visual>
+      <collision name="apron_right_collision"><pose>25 20 -0.05 0 0 0</pose><geometry><box><size>20 50 0.1</size></box></geometry></collision>
+      <visual name="apron_right_visual"><pose>25 20 -0.05 0 0 0</pose><geometry><box><size>20 50 0.1</size></box></geometry>
+        <material><ambient>0.4 0.4 0.4 1.0</ambient><diffuse>0.4 0.4 0.4 1.0</diffuse></material></visual>
+      <collision name="apron_near_collision"><pose>7.5 0 -0.05 0 0 0</pose><geometry><box><size>15 10 0.1</size></box></geometry></collision>
+      <visual name="apron_near_visual"><pose>7.5 0 -0.05 0 0 0</pose><geometry><box><size>15 10 0.1</size></box></geometry>
+        <material><ambient>0.4 0.4 0.4 1.0</ambient><diffuse>0.4 0.4 0.4 1.0</diffuse></material></visual>
+      <collision name="apron_far_collision"><pose>7.5 40 -0.05 0 0 0</pose><geometry><box><size>15 10 0.1</size></box></geometry></collision>
+      <visual name="apron_far_visual"><pose>7.5 40 -0.05 0 0 0</pose><geometry><box><size>15 10 0.1</size></box></geometry>
+        <material><ambient>0.4 0.4 0.4 1.0</ambient><diffuse>0.4 0.4 0.4 1.0</diffuse></material></visual>
+      <collision name="floor_collision"><pose>7.5 20 -10.05 0 0 0</pose><geometry><box><size>15 30 0.1</size></box></geometry></collision>
+      <visual name="floor_visual"><pose>7.5 20 -10.05 0 0 0</pose><geometry><box><size>15 30 0.1</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="floor_corr_left_collision"><pose>-5 20 -10.05 0 0 0</pose><geometry><box><size>10 8 0.1</size></box></geometry></collision>
+      <visual name="floor_corr_left_visual"><pose>-5 20 -10.05 0 0 0</pose><geometry><box><size>10 8 0.1</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="roof_corr_left_collision"><pose>-5 20 -1.35 0 0 0</pose><geometry><box><size>10 8 2.7</size></box></geometry></collision>
+      <visual name="roof_corr_left_visual"><pose>-5 20 -1.35 0 0 0</pose><geometry><box><size>10 8 2.7</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="slab1_corr_left_collision"><pose>-5 20 -6.35 0 0 0</pose><geometry><box><size>10 8 0.3</size></box></geometry></collision>
+      <visual name="slab1_corr_left_visual"><pose>-5 20 -6.35 0 0 0</pose><geometry><box><size>10 8 0.3</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="wall_corr_left_near_collision"><pose>-5.25 15.75 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry></collision>
+      <visual name="wall_corr_left_near_visual"><pose>-5.25 15.75 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_corr_left_far_collision"><pose>-5.25 24.25 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry></collision>
+      <visual name="wall_corr_left_far_visual"><pose>-5.25 24.25 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_corr_left_end_collision"><pose>-10.25 20 -5 0 0 0</pose><geometry><box><size>0.5 8 10</size></box></geometry></collision>
+      <visual name="wall_corr_left_end_visual"><pose>-10.25 20 -5 0 0 0</pose><geometry><box><size>0.5 8 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="floor_corr_right_collision"><pose>20 20 -10.05 0 0 0</pose><geometry><box><size>10 8 0.1</size></box></geometry></collision>
+      <visual name="floor_corr_right_visual"><pose>20 20 -10.05 0 0 0</pose><geometry><box><size>10 8 0.1</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="roof_corr_right_collision"><pose>20 20 -1.35 0 0 0</pose><geometry><box><size>10 8 2.7</size></box></geometry></collision>
+      <visual name="roof_corr_right_visual"><pose>20 20 -1.35 0 0 0</pose><geometry><box><size>10 8 2.7</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="slab1_corr_right_collision"><pose>20 20 -6.35 0 0 0</pose><geometry><box><size>10 8 0.3</size></box></geometry></collision>
+      <visual name="slab1_corr_right_visual"><pose>20 20 -6.35 0 0 0</pose><geometry><box><size>10 8 0.3</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="wall_corr_right_near_collision"><pose>20.25 15.75 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry></collision>
+      <visual name="wall_corr_right_near_visual"><pose>20.25 15.75 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_corr_right_far_collision"><pose>20.25 24.25 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry></collision>
+      <visual name="wall_corr_right_far_visual"><pose>20.25 24.25 -5 0 0 0</pose><geometry><box><size>10.5 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_corr_right_end_collision"><pose>25.25 20 -5 0 0 0</pose><geometry><box><size>0.5 8 10</size></box></geometry></collision>
+      <visual name="wall_corr_right_end_visual"><pose>25.25 20 -5 0 0 0</pose><geometry><box><size>0.5 8 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="earth_left_near_collision"><pose>-5.25 10 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry></collision>
+      <visual name="earth_left_near_visual"><pose>-5.25 10 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+      <collision name="earth_left_far_collision"><pose>-5.25 30 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry></collision>
+      <visual name="earth_left_far_visual"><pose>-5.25 30 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+      <collision name="earth_right_near_collision"><pose>20.25 10 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry></collision>
+      <visual name="earth_right_near_visual"><pose>20.25 10 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+      <collision name="earth_right_far_collision"><pose>20.25 30 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry></collision>
+      <visual name="earth_right_far_visual"><pose>20.25 30 -5 0 0 0</pose><geometry><box><size>10.5 11 10</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+      <collision name="wall_left_near_collision"><pose>-0.25 10.25 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry></collision>
+      <visual name="wall_left_near_visual"><pose>-0.25 10.25 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_left_far_collision"><pose>-0.25 29.75 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry></collision>
+      <visual name="wall_left_far_visual"><pose>-0.25 29.75 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_right_near_collision"><pose>15.25 10.25 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry></collision>
+      <visual name="wall_right_near_visual"><pose>15.25 10.25 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_right_far_collision"><pose>15.25 29.75 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry></collision>
+      <visual name="wall_right_far_visual"><pose>15.25 29.75 -5 0 0 0</pose><geometry><box><size>0.5 11.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_near_collision"><pose>7.5 4.75 -5 0 0 0</pose><geometry><box><size>16 0.5 10</size></box></geometry></collision>
+      <visual name="wall_near_visual"><pose>7.5 4.75 -5 0 0 0</pose><geometry><box><size>16 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="wall_far_collision"><pose>7.5 35.25 -5 0 0 0</pose><geometry><box><size>16 0.5 10</size></box></geometry></collision>
+      <visual name="wall_far_visual"><pose>7.5 35.25 -5 0 0 0</pose><geometry><box><size>16 0.5 10</size></box></geometry>
+        <material><ambient>0.5 0.5 0.5 1.0</ambient><diffuse>0.5 0.5 0.5 1.0</diffuse></material></visual>
+      <collision name="slab1_collision"><pose>7.5 20 -6.35 0 0 0</pose><geometry><box><size>15 16 0.3</size></box></geometry></collision>
+      <visual name="slab1_visual"><pose>7.5 20 -6.35 0 0 0</pose><geometry><box><size>15 16 0.3</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_0_0_collision"><pose>3.75 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_0_0_visual"><pose>3.75 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_0_1_collision"><pose>3.75 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_0_1_visual"><pose>3.75 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_0_2_collision"><pose>3.75 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_0_2_visual"><pose>3.75 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_1_0_collision"><pose>7.5 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_1_0_visual"><pose>7.5 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_1_1_collision"><pose>7.5 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_1_1_visual"><pose>7.5 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_1_2_collision"><pose>7.5 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_1_2_visual"><pose>7.5 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_2_0_collision"><pose>11.25 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_2_0_visual"><pose>11.25 16 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_2_1_collision"><pose>11.25 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_2_1_visual"><pose>11.25 20 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col1_2_2_collision"><pose>11.25 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col1_2_2_visual"><pose>11.25 24 -8.25 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="slab2_collision"><pose>7.5 20 -2.55 0 0 0</pose><geometry><box><size>15 16 0.3</size></box></geometry></collision>
+      <visual name="slab2_visual"><pose>7.5 20 -2.55 0 0 0</pose><geometry><box><size>15 16 0.3</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_0_0_collision"><pose>3.75 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_0_0_visual"><pose>3.75 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_0_1_collision"><pose>3.75 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_0_1_visual"><pose>3.75 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_0_2_collision"><pose>3.75 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_0_2_visual"><pose>3.75 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_1_0_collision"><pose>7.5 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_1_0_visual"><pose>7.5 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_1_1_collision"><pose>7.5 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_1_1_visual"><pose>7.5 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_1_2_collision"><pose>7.5 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_1_2_visual"><pose>7.5 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_2_0_collision"><pose>11.25 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_2_0_visual"><pose>11.25 16 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_2_1_collision"><pose>11.25 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_2_1_visual"><pose>11.25 20 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="col2_2_2_collision"><pose>11.25 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry></collision>
+      <visual name="col2_2_2_visual"><pose>11.25 24 -4.45 0 0 0</pose><geometry><box><size>0.4 0.4 3.5</size></box></geometry>
+        <material><ambient>0.62 0.6 0.56 1.0</ambient><diffuse>0.62 0.6 0.56 1.0</diffuse></material></visual>
+      <collision name="stagger0_collision"><pose>5.75 15 -8.25 0 0 0</pose><geometry><box><size>11.5 0.4 3.5</size></box></geometry></collision>
+      <visual name="stagger0_visual"><pose>5.75 15 -8.25 0 0 0</pose><geometry><box><size>11.5 0.4 3.5</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+      <collision name="stagger1_collision"><pose>9.25 25 -8.25 0 0 0</pose><geometry><box><size>11.5 0.4 3.5</size></box></geometry></collision>
+      <visual name="stagger1_visual"><pose>9.25 25 -8.25 0 0 0</pose><geometry><box><size>11.5 0.4 3.5</size></box></geometry>
+        <material><ambient>0.45 0.33 0.22 1.0</ambient><diffuse>0.45 0.33 0.22 1.0</diffuse></material></visual>
+    </link>
+  </model>
+</sdf>

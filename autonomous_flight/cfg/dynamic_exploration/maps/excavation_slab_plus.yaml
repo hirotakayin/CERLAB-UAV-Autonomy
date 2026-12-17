@@ -1,0 +1,23 @@
+# excavation_slab_plus (uav_simulator scripts/make_excavation_slab_plus.py): pit x [0, 15], y [5, 35], z [-10, 0], both
+# ends open; the middle (y 12-28) is two stories (floors z -10 and -6.2, slabs at -6.5 and -2.7) with corridors x [-10, 0]
+# and [15, 25], y [16, 24] through both side walls, roofed: a '+' from above. People walk on story 2.
+# Loaded over the excavation1 configs and under the preset.
+autonomous_flight:
+  map_name: excavation_slab_plus
+  # over the near rim, then down the open near end, facing +y towards the slabs. Hand over to DEP at -2 m
+  initial_waypoints: [7.5, 3.5,  1.0, 90.0,
+                      7.5, 8.0,  1.0, 90.0,
+                      7.5, 8.0, -2.0, 90.0]
+  # the box around the '+' (earth beside the corridors is solid in the model, but DEP's % counts it as never known)
+  progress_region_min: [-9.8, 5.2, -9.8]
+  progress_region_max: [24.8, 34.8, 0.0]
+  floor_z: -10.0 # scores the run only
+
+DEP:
+  global_region_min: [-11.0, 1.0, -8.8] # the '+' plus the start apron. Lowest goal 1.2 m above the floor
+  global_region_max: [26.0, 36.0, 3.0]
+  gain_region_min: [-9.8, 5.2, -10.2]
+  gain_region_max: [24.8, 34.8, 0.0]
+
+rrt/env_box: [-25.0, 40.0, -10.0, 45.0, -10.0, 5.0]
+bspline_traj/min_height: -9.5
