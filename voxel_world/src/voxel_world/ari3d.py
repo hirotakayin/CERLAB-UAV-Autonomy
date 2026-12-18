@@ -15,11 +15,12 @@ ARiADNE trains on 5,663 floor-plan PNGs (marmotlab/large-scale-DRL-exploration, 
      then, while one constant flight height still reaches more than max_flat_reach of the footprint in one
      piece, a gate closes that height on a narrow link it passes through: a hurdle (open only at the top of
      the band the two regions share) or a lintel (open only at the bottom)
-  5. stories (off by default, max_stories): some regions become two-story halls, a slab across the region at one
-     story's height with square wells through it that join the two stories inside the region; neighbours meet it
-     on the story their level shares, and a link out of it may start on its upper story. Each column there holds
-     two separate free runs, so the planner's one-node-per-column graph has to pick a floor (unlike everything
-     else here, which stays one free run per column apart from lips and struts)
+  5. stories (off by default, max_stories): some regions become multi-story halls (2 or 3 stories, story_levels),
+     a slab across the region between stories with square wells through each slab that join the stories inside
+     the region (staggered from slab to slab unless well_align); neighbours meet it on the story their level
+     shares, and a link out of it may start on an upper story. Each column there holds separate free runs, so the
+     planner's one-node-per-column graph has to pick a floor (unlike everything else here, which stays one free run
+     per column apart from lips and struts)
 
 Clearance: every opening the drone has to use (between levels, under gates and lips, over low islands) is at
 least `passage` tall in whole voxels (3.2 m by default), and the solver checks reachability with the drone's box
@@ -72,21 +73,29 @@ class Ari3DParams:
     bridge_height: tuple = (4.0, 6.0)   # m, the enclosed passage's height
     bridge_rise: tuple = (3.2, 5.2)     # m, its floor above the higher of the two corridor floors at the ends
     bridge_tries: int = 600
-    # stories: a region becomes a two-story hall: a slab across it at one story's height, with wells (square openings
-    # through the slab, fully inside the region) joining the two stories inside it. Neighbours meet it on the story
-    # their level shares; a link out of it starts on its upper story with story_upper_link. Off by default
-    # (max_stories 0), so older sets reproduce
-    max_stories: int = 0
+    # stories: a region becomes a multi-story hall: slabs across it between its stories, each with wells (square
+    # openings through the slab, fully inside the region) joining the stories inside it. Neighbours meet it on the
+    # story their level shares; a link out of it starts on an upper story with story_upper_link. Off by default
+    # (max_stories 0), so older sets reproduce; story_levels (2,) gives the first version's two-story halls exactly
+    max_stories: int = 0                # multi-story regions per world, at most
     min_stories: int = 0                # a world needs this many to be `accepted` (height draws are retried for it)
-    story_chance: float = 0.7           # chance an eligible region becomes two-story
-    story_m2: tuple = (100.0, 1200.0)   # m2, floor area a two-story region needs (at least, at most)
+    story_chance: float = 0.7           # chance an eligible region becomes multi-story
+    story_m2: tuple = (100.0, 1200.0)   # m2, floor area a multi-story region needs (at least, at most)
+    story_levels: tuple = (2,)          # stories per multi-story region, drawn with story_level_weights
+    story_level_weights: tuple = ()     # one per story_levels entry (empty: equal)
     story_clear: tuple = (3.6, 4.8)     # m, floor-to-slab and slab-to-ceiling height of each story
     story_slab: tuple = (0.4, 0.8)      # m, slab thickness
-    story_wells: tuple = (1, 2)         # wells per two-story region (least, most)
+    story_wells: tuple = (1, 2)         # wells per slab (least, most)
+    well_align: float = 0.3             # chance a slab above the first gets the first slab's wells (an atrium); else its
+                                        # wells keep well_apart from the wells of the slab below, so going two floors
+                                        # means crossing the story between (falls back to anywhere if none fit)
     well_size: tuple = (6.0, 8.0)       # m, a well's side: at least 4 m lattice + 2 x (0.5 m half box + 0.4 m clearance)
                                         # so a 4 m lattice column always fits inside it
     well_apart: float = 12.0            # m, least distance between two wells' centres
-    story_upper_link: float = 0.5       # chance a link out of a two-story region starts on its upper story
+    story_upper_link: float = 0.5       # chance a link out of a multi-story region starts on an upper story (drawn)
+    # free-standing solid specks of the 2D map smaller than this become free space (0: kept, full height). Clutter
+    # pillars are not specks: leave 'mixed' and 'pillars' out of `clutter` to have no thin columns at all
+    min_solid_m2: float = 0.0
     clear: tuple = (4.8, 7.2)           # m, a region's floor-to-ceiling height (leaves room for level steps above passage)
     sunken: tuple = (0.15, 3.0, 6.0)    # (share of regions, shallowest, deepest extra drop of the floor in m): pits
     low_island: tuple = (0.35, 1.5)     # (share of islands, least height above the floors around it in m)
@@ -195,6 +204,12 @@ class Ari3D:
         free = free[r0:r1, c0:c1]
         start_rc = (start_cell[0] - r0, start_cell[1] - c0)
         free = _largest_containing(free, start_rc, ndimage)
+        if p.min_solid_m2 > 0:                            # thin free-standing solid specks -> free
+            lab, n = ndimage.label(~free)
+            border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+            sizes = np.bincount(lab.ravel(), minlength=n + 1) * p.resolution ** 2
+            small = np.array([j > 0 and j not in border and sizes[j] < p.min_solid_m2 for j in range(n + 1)])
+            free = free | small[lab]
         self.free2d = free
         res = p.resolution
 
@@ -243,27 +258,52 @@ class Ari3D:
         shafts = {}                                       # region -> (lower level, upper level)
         area = {i: float((regions == i).sum()) * res * res for i in ids}
         width = {i: 2 * float(dist[regions == i].max()) * res for i in ids}
-        # 2a. two-story regions, chosen before the walk (a link out of one can start on its upper story)
-        stories = {}                                      # region -> lower, slab, upper (m), wells (2D mask), n_wells
+        # 2a. multi-story regions, chosen before the walk (a link out of one can start on an upper story)
+        stories = {}                                      # region -> heights, slabs (m), wells (2D mask per slab), n_wells
         if p.max_stories > 0:
             for i in rng.permutation([i for i in ids if i not in self.clutter['halls']
                                       and p.story_m2[0] <= area[i] <= p.story_m2[1]]).tolist():
                 if len(stories) >= p.max_stories or rng.random() >= p.story_chance:
                     continue
-                wells = _plan_wells(regions == i, p, res, rng, ndimage)
-                if wells is None:
+                n_st = p.story_levels[0]
+                if len(p.story_levels) > 1:
+                    wts = np.asarray(p.story_level_weights or [1.0] * len(p.story_levels), float)
+                    n_st = int(p.story_levels[int(rng.choice(len(wts), p=wts / wts.sum()))])
+                mask = regions == i
+                w0 = _plan_wells(mask, p, res, rng, ndimage)
+                if w0 is None:
                     continue
-                s = dict(lower=snap(rng.uniform(*p.story_clear)), slab=snap(rng.uniform(*p.story_slab)),
-                         upper=snap(rng.uniform(*p.story_clear)), wells=wells[0], n_wells=wells[1])
+                s = dict(heights=[snap(rng.uniform(*p.story_clear))], slabs=[snap(rng.uniform(*p.story_slab))],
+                         wells=[w0[0]], n_wells=w0[1])
+                s['heights'].append(snap(rng.uniform(*p.story_clear)))
+                centres = w0[2]
+                for _ in range(n_st - 2):                 # third story: one more slab and its wells
+                    s['slabs'].append(snap(rng.uniform(*p.story_slab)))
+                    s['heights'].append(snap(rng.uniform(*p.story_clear)))
+                    if rng.random() < p.well_align:
+                        w = (s['wells'][0], w0[1], w0[2])
+                    else:
+                        w = _plan_wells(mask, p, res, rng, ndimage, avoid=centres) or \
+                            _plan_wells(mask, p, res, rng, ndimage)
+                    if w is None:                         # no room for the next slab's wells: stop at this many stories
+                        s['slabs'].pop()
+                        s['heights'].pop()
+                        break
+                    s['wells'].append(w[0])
+                    s['n_wells'] += w[1]
+                    centres = w[2]
+                s['wells_all'] = np.logical_or.reduce(s['wells'])
                 stories[int(i)] = s
-                clear[int(i)] = s['lower'] + s['slab'] + s['upper']
+                clear[int(i)] = sum(s['heights']) + sum(s['slabs'])
         while queue:
             q = queue.pop(int(rng.integers(len(queue))))      # random order, so levels do not just follow BFS rings
             for c in sorted(adj[q]):
                 if c in level:
                     continue
-                if q in stories and rng.random() < p.story_upper_link:   # leave a two-story region on its upper story
-                    up = level[q] + stories[q]['lower'] + stories[q]['slab']
+                if q in stories and rng.random() < p.story_upper_link:   # leave a multi-story region on an upper story
+                    sq = stories[q]
+                    k = 1 if len(sq['heights']) == 2 else int(rng.integers(1, len(sq['heights'])))
+                    up = level[q] + sum(sq['heights'][:k]) + sum(sq['slabs'][:k])
                     if p.level_range[0] <= up <= p.level_range[1]:
                         level[c], heading[c] = up, 1.0
                         queue.append(c)
@@ -402,7 +442,7 @@ class Ari3D:
                 if counts[worst] == 0 and int(isl.argmax()) in islands and islands[int(isl.argmax())]['kind'] != 'full':
                     islands[int(isl.argmax())]['kind'] = 'full'   # cut-off space above a low island: make it full
                     self.flattened.append(('island', int(isl.argmax())))
-                elif worst in stories:   # space cut off in a two-story region: drop its slab first
+                elif worst in stories:   # space cut off in a multi-story region: drop its slabs first
                     del stories[worst]
                     self.flattened.append(('story', worst))
                 elif decks and (counts[worst] == 0 or ('region', worst) in self.flattened):
@@ -469,7 +509,9 @@ class Ari3D:
                          sunken=sum(v == 'sunken' for v in kind.values()), islands=len(islands),
                          staggers=sum(v == 'shaft' for v in kind.values()), bridges=len(decks),
                          stories=len(stories), wells=sum(s['n_wells'] for s in stories.values()),
-                         story_slabs_m=[[round(v, 1) for v in s['z']] for s in stories.values()],
+                         story_levels=[len(s['heights']) for s in stories.values()],
+                         three_story=sum(len(s['heights']) >= 3 for s in stories.values()),
+                         story_slabs_m=[[round(v, 1) for z in s['z'] for v in z] for s in stories.values()],
                          low_islands=sum(v['kind'] == 'low' for v in islands.values()),
                          lips=sum(v['kind'] == 'lip' for v in islands.values()),
                          gates=len(gates), hurdles=sum(g['kind'] == 'hurdle' for g in gates),
@@ -542,14 +584,17 @@ class Ari3D:
             ok = (k0 + th) * res <= cl - 1e-6
             for dz in range(th):
                 free3[np.clip(k0[ok] + dz, 0, nz - 1), ys[ok], xs[ok]] = False
-        for i, s in (stories or {}).items():             # two-story region: a slab over it but its wells (and gate strips)
-            z0 = floor[i] + base + s['lower']
-            z1 = z0 + s['slab']
-            m = (regions == i) & ~s['wells']
-            for g in gates:
-                m &= ~g['strip']
-            free3[(zc > z0) & (zc < z1)] &= ~m[None]
-            s['z'] = (z0, z1)
+        for i, s in (stories or {}).items():             # multi-story region: slabs over it but their wells (and gate strips)
+            s['z'] = []
+            z1 = floor[i] + base
+            for j, t in enumerate(s['slabs']):
+                z0 = z1 + s['heights'][j]
+                z1 = z0 + t
+                m = (regions == i) & ~s['wells'][j]
+                for g in gates:
+                    m &= ~g['strip']
+                free3[(zc > z0) & (zc < z1)] &= ~m[None]
+                s['z'].append((z0, z1))
         for d in decks:                                   # bridge: an enclosed passage over the block, raised ends
             rp, rq = int(regions[d['P']]), int(regions[d['Q']])
             z0 = max(floor[rp], floor[rq]) + base + d['rise']
@@ -614,10 +659,10 @@ class Ari3D:
             for d in self.bridges:
                 ax.contour(d['upper_band'].astype(float), levels=[0.5], origin='lower', extent=ext,
                            colors='white', linewidths=1.4, linestyles='--')
-            for r, st in self.stories.items():           # two-story regions (lime) and their wells (filled)
+            for r, st in self.stories.items():           # multi-story regions (lime; 3 stories: thicker) and wells (filled)
                 ax.contour((self.regions == r).astype(float), levels=[0.5], origin='lower', extent=ext,
-                           colors='#7dff3a', linewidths=1.6)
-                ax.contourf(st['wells'].astype(float), levels=[0.5, 1.5], origin='lower', extent=ext,
+                           colors='#7dff3a', linewidths=1.6 if len(st['heights']) == 2 else 3.0)
+                ax.contourf(st['wells_all'].astype(float), levels=[0.5, 1.5], origin='lower', extent=ext,
                             colors=['#7dff3a'], alpha=0.45)
             ax.plot(self.start[0], self.start[1], marker='*', ms=15, color='#e0218a', mec='white', mew=0.8)
             ax.set_title(title, fontsize=10)
@@ -628,12 +673,12 @@ class Ari3D:
         # a side cut: through the first shaft (along its longer side), else through the start
         ax = axs[3]
         shafts = [r for r, k in self.kind.items() if k == 'shaft']
-        if self.stories:                                  # through the first two-story region, along a row through a well
-            r, st = next(iter(self.stories.items()))
-            ys, xs = np.nonzero(st['wells'])
+        if self.stories:                                  # through the tallest multi-story region, a row through a well
+            r, st = max(self.stories.items(), key=lambda kv: len(kv[1]['heights']))
+            ys, xs = np.nonzero(st['wells'][0])
             line = int(np.median(ys))
             cut = self.occupied[:, line, :]
-            what = 'a two-story region (lime) and a well, y = %.1f m' % ((line + 0.5) * res)
+            what = 'a %d-story region (lime) and a well, y = %.1f m' % (len(st['heights']), (line + 0.5) * res)
             span = nx * res
             axs[0].axhline((line + 0.5) * res, color='#7dff3a', lw=0.8, ls='--')
         elif shafts:
@@ -658,7 +703,8 @@ class Ari3D:
         if self.stories:                                  # zoom to the region, slab band marked
             rx = np.nonzero((self.regions == r)[line])[0]
             ax.set_xlim(max(0, (rx.min() - 25) * res), min(span, (rx.max() + 25) * res))
-            ax.axhspan(*st['z'], color='#7dff3a', alpha=0.25)
+            for z in st['z']:
+                ax.axhspan(*z, color='#7dff3a', alpha=0.25)
         ax.set_title('side cut through %s' % what, fontsize=10)
         ax.tick_params(labelsize=8)
         # plan of a bridge: lower route (the corridor, orange) and upper route (over the block, blue)
@@ -706,11 +752,11 @@ class Ari3D:
         fig.suptitle('%s (seed %d): %.0f x %.0f m, %.1f m tall; %d regions on %d levels (span %.1f m); %d staggers (shafts, '
                      'magenta); %d bridges (white); %d pits; %d islands (%d low, %d lips); %d hurdles (orange), '
                      '%d lintels (cyan); best single height reaches %.0f%%\nclutter: %d zones, %d pillars, %d strut layers (yellow), %d L walls; '
-                     '%d two-story regions (lime), %d wells'
+                     '%d multi-story regions (lime; %d with 3 stories), %d wells'
                      % (i['png'], self.seed, *i['size_m'], i['regions'], i['levels'], i['level_span_m'], i['staggers'],
                         i['bridges'], i['sunken'], i['islands'], i['low_islands'], i['lips'], i['hurdles'],
                         i['lintels'], 100 * i['flat_reach'], i['clutter_zones'], i['pillars'], i['struts'], i['lwalls'],
-                        i['stories'], i['wells']),
+                        i['stories'], i['three_story'], i['wells']),
                      fontsize=10.5)
         fig.tight_layout(rect=(0, 0, 1, 0.93))
         fig.savefig(path, dpi=80)
@@ -798,17 +844,17 @@ def _plan_bridges(free, regions, solid_lab, islands, rng, p, res, snap, gap, ndi
     return out
 
 
-def _plan_wells(mask, p, res, rng, ndimage):
-    """(wells mask, count) for a two-story region `mask` (2D): story_wells squares of side well_size, each fully
-    inside the region (so the slab around it reaches the walls), centres at least well_apart apart; None when fewer
-    than story_wells[0] fit."""
+def _plan_wells(mask, p, res, rng, ndimage, avoid=()):
+    """(wells mask, count, centres) for one slab of a multi-story region `mask` (2D): story_wells squares of side
+    well_size, each fully inside the region (so the slab around it reaches the walls), centres at least well_apart
+    apart and from `avoid` (the wells of the slab below); None when fewer than story_wells[0] fit."""
     inside = ndimage.distance_transform_cdt(mask, metric='chessboard')   # cells to the region's outside
     yy, xx = np.indices(mask.shape)
     out, centres = np.zeros_like(mask), []
     for _ in range(int(rng.integers(p.story_wells[0], p.story_wells[1] + 1))):
         h = int(math.ceil(rng.uniform(*p.well_size) / res / 2))          # half side, cells
         ok = inside > h
-        for cy, cx in centres:
+        for cy, cx in list(centres) + list(avoid):
             ok &= np.hypot(yy - cy, xx - cx) * res >= p.well_apart
         ys, xs = np.nonzero(ok)
         if not len(ys):
@@ -817,7 +863,7 @@ def _plan_wells(mask, p, res, rng, ndimage):
         cy, cx = int(ys[j]), int(xs[j])
         out[cy - h:cy + h + 1, cx - h:cx + h + 1] = True
         centres.append((cy, cx))
-    return (out, len(centres)) if len(centres) >= p.story_wells[0] else None
+    return (out, len(centres), centres) if len(centres) >= p.story_wells[0] else None
 
 
 def _joined_by_shaft(a, b, adj, kind, floor, ceil, gap):
