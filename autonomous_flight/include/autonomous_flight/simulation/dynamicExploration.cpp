@@ -1000,12 +1000,14 @@ namespace AutoFlight{
 			int command = this->pendingCommand_.exchange(CMD_NONE);
 			if (command == CMD_RETURN_HOME){
 				nav_msgs::Path path;
-				if (not this->externalPlanner_.empty() and this->returnRetries_ == 0){
-					// the external planner's route home (its own graph of known-safe edges), flown as one B-spline
+				if (not this->externalPlanner_.empty()){
+					// the external planner's route home (its own graph of known-safe edges), flown as one B-spline. Also on a
+					// retry: the planner then starts the route at its node nearest the drone (a dropped leg leaves it part way)
 					std::string reason;
 					if (this->externalHome(path, reason)){
 						this->setPendingPath(path, RETURN, true);
-						this->logEvent("Returning home over " + this->externalPlanner_ + "'s graph (" + std::to_string(int(path.poses.size()) - 2) + " nodes)");
+						this->logEvent("Returning home over " + this->externalPlanner_ + "'s graph (" + std::to_string(int(path.poses.size()) - 2) + " nodes" +
+						               (this->returnRetries_ > 0 ? ", try " + std::to_string(this->returnRetries_ + 1) : std::string("")) + ")");
 						continue;
 					}
 					this->logEvent("No route home from " + this->externalPlanner_ + " (" + reason + "): climbing out");
