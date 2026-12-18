@@ -93,8 +93,10 @@ class Ari3DParams:
                                         # so a 4 m lattice column always fits inside it
     well_apart: float = 12.0            # m, least distance between two wells' centres
     story_upper_link: float = 0.5       # chance a link out of a multi-story region starts on an upper story (drawn)
-    # free-standing solid specks of the 2D map smaller than this become free space (0: kept, full height). Clutter
-    # pillars are not specks: leave 'mixed' and 'pillars' out of `clutter` to have no thin columns at all
+    # thin columns: free-standing solid specks of the 2D map smaller than this become free space, and so does, after
+    # the build, any full-height solid blob smaller than this that no full-height column touches (e.g. an L-wall stub
+    # left where a bridge end opened the space; its columns take the free space of most of their neighbours).
+    # 0: kept. Pillars are drawn on purpose and kept: leave 'mixed' and 'pillars' out of `clutter` for none at all
     min_solid_m2: float = 0.0
     clear: tuple = (4.8, 7.2)           # m, a region's floor-to-ceiling height (leaves room for level steps above passage)
     sunken: tuple = (0.15, 3.0, 6.0)    # (share of regions, shallowest, deepest extra drop of the floor in m): pits
@@ -603,6 +605,20 @@ class Ari3D:
             f_end = np.where(np.isnan(fmap), np.inf, fmap)
             free3 |= d['ends'][None] & (zc[:, None, None] > f_end[None]) & (zc[:, None, None] < z1)
             d['z'] = (z0, z1)
+        if p.min_solid_m2 > 0 and not {'pillars', 'mixed'} & set(p.clutter):   # free-standing thin full-height solids
+            full = ~free3.any(axis=0)
+            lab, n = ndimage.label(full)
+            border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+            sizes = np.bincount(lab.ravel(), minlength=n + 1) * res * res
+            for j in range(1, n + 1):
+                if j in border or sizes[j] >= p.min_solid_m2:
+                    continue
+                piece = lab == j
+                ring = ndimage.binary_dilation(piece) & ~piece
+                if (ring & full).any():
+                    continue                              # part of a wall
+                ys, xs = np.nonzero(piece)
+                free3[:, ys, xs] = (free3[:, ring].mean(axis=1) >= 0.5)[:, None]
         return ~free3, fmap, cmap, base
 
     def _start_point(self, rc, fmap, base):
