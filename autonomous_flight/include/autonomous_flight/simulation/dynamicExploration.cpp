@@ -921,6 +921,8 @@ namespace AutoFlight{
 						std::vector<Eigen::Vector3d> route;
 						if (not AutoFlight::findClimbRoute(p, this->homePos_(2), boxMin, boxMax, 0.2 + 0.2 * this->returnRetries_, blocked, route)){
 							this->stop();
+							// RETURN also when exploration ended in EXPLORE: statusCB lands a stuck drone only in RETURN
+							this->missionState_ = RETURN;
 							this->stuckSince_ = ros::Time::now();
 							this->logEvent("Cannot find a way home: no clear column to climb. Landing where it is in " + std::to_string(int(this->stuckLandTime_)) + " s unless you press Return home");
 							continue;
