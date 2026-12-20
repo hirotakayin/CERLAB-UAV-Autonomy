@@ -512,6 +512,17 @@ namespace AutoFlight{
 		// take over a path planned by the planning thread (exploration, return home, inspection)
 		this->applyPendingPath();
 
+		// a turn the external planner asked for at the stop (boxed in): full turn in place, then ask it again
+		if (this->turnNow_.exchange(false)){
+			int motionGen = this->motionGen_;
+			if (this->missionState_ == EXPLORE and not this->trajectoryReady_ and not this->newWaypoints_){
+				this->waitTime(this->wpStablizeTime_);
+				this->fullTurn(AutoFlight::rpy_from_quaternion(this->odom_.pose.pose.orientation), motionGen);
+			}
+			if (motionGen == this->motionGen_ and this->missionState_ == EXPLORE) this->explorationReplan_ = true;
+			return;
+		}
+
 		// landing: cut the motors once the robot has settled (target reached or resting on the ground)
 		if (this->missionState_ == LAND){
 			double vz = this->odom_.twist.twist.linear.z;
@@ -1127,8 +1138,18 @@ namespace AutoFlight{
 				nav_msgs::Path path;
 				bool done = false;
 				std::string reason;
-				bool ok = this->externalNext(path, done, reason);
+				bool turnHere = false;
+				bool ok = this->externalNext(path, done, reason, false, &turnHere);
 				if (this->missionState_ != EXPLORE or this->pendingCommand_ != CMD_NONE) continue; // a command arrived meanwhile
+				if (ok and turnHere){
+					// ari3d boxed in (no free lattice edge to another column): the main thread turns a full turn here,
+					// then sets explorationReplan_ and the planner is asked again (it answers a turn once per stop)
+					failCount = 0;
+					this->explorationReplan_ = false;
+					this->logEvent("Turn at the node (" + (reason.empty() ? std::string("planner asked") : reason) + ")");
+					this->turnNow_ = true;
+					continue;
+				}
 				if (ok and done){
 					failCount = 0;
 					this->finishExploration("Exploration complete: " + this->externalPlanner_ + " says " + (reason.empty() ? "done" : reason));
@@ -1575,6 +1596,7 @@ namespace AutoFlight{
 		this->aheadAsked_ = false;
 		this->aheadQueued_ = false;
 		this->turnAtNode_ = false;
+		this->turnNow_ = false;
 		if (smooth and path.poses.size() > 2){
 			// one leg from the first pose to the last; the poses between are flown through (plannerCB), not stopped at
 			for (size_t i=1; i+1<path.poses.size(); ++i){

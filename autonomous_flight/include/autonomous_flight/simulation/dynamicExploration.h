@@ -156,6 +156,7 @@ namespace AutoFlight{
 		std::atomic<bool> aheadQueued_ {false};    // planning thread -> main thread: a route asked ahead is pending
 		std::atomic<bool> aheadPending_ {false};   // an ahead ask is out (set with aheadWanted_, cleared on its answer)
 		std::atomic<bool> turnAtNode_ {false};     // the ahead answer was "turn": stop at the node, full turn, then ask there
+		std::atomic<bool> turnNow_ {false};        // planning thread -> main thread: the answer at the stop was "turn" (boxed in): full turn here, then ask again
 		bool faceTravel_ {false}; // nose into the direction of travel while flying a B-spline (rate-limited)
 		bool freeRobotRegion_ {true}; // mark the takeoff box and the robot's volume as free (off for a learned planner's map)
 		std::vector<Eigen::Vector3d> viaPoints_; // nodes of the current route still to fly through (main thread)
